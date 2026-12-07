@@ -69,3 +69,10 @@ not a relationship this ADR's fixtures assert or encode on the investigation's b
 sources independent this way is what makes the multi-source correlation in `INC-002` a real test
 of the Investigator's reasoning rather than a fact the fixture author already worked out and wrote
 down twice. See ADR-0009's P1.3 amendment for the DQ/dbt/Airflow tool side of `INC-002`.
+
+## Amendment (2026-12-07, during P1.4)
+
+`INC-003` (P1.4) likewise added two fully additive tables, `raw.shipment_events` and
+`raw.shipment_ingest_log`, authored by hand and independent of the Git and deployment fixtures.
+`raw.orders` was deliberately not reused: adding rows to it would have changed `INC-001`'s
+results. See ADR-0009's P1.4 amendment for the Git and deployment tool side of `INC-003`.

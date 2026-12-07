@@ -1,0 +1,88 @@
+{
+  "deployments": [
+    {
+      "deployment_id": "dep_sw_20260903",
+      "service": "shipment-writer",
+      "repository": "shipment-writer",
+      "environment": "production",
+      "version": "v3.7.2",
+      "commit_sha": "5e0a7c91d4b2f8036a1e9c57b4d02f8e6a13c9d7",
+      "started_at": "2026-09-03T10:05:00+00:00",
+      "finished_at": "2026-09-03T10:12:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_sw_stg_20260909",
+      "service": "shipment-writer",
+      "repository": "shipment-writer",
+      "environment": "staging",
+      "version": "v3.8.0",
+      "commit_sha": "9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2",
+      "started_at": "2026-09-09T16:35:00+00:00",
+      "finished_at": "2026-09-09T16:40:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_sw_20260910",
+      "service": "shipment-writer",
+      "repository": "shipment-writer",
+      "environment": "production",
+      "version": "v3.8.0",
+      "commit_sha": "9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2",
+      "started_at": "2026-09-10T13:52:00+00:00",
+      "finished_at": "2026-09-10T13:58:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_cw_20260904",
+      "service": "checkout-web",
+      "repository": "checkout-web",
+      "environment": "production",
+      "version": "v8.1.0",
+      "commit_sha": "a7d3f20e91b5c846d0e7a2f93b18c45d6e0f7a21",
+      "started_at": "2026-09-04T11:00:00+00:00",
+      "finished_at": "2026-09-04T11:05:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_cw_20260908",
+      "service": "checkout-web",
+      "repository": "checkout-web",
+      "environment": "production",
+      "version": "v8.1.1",
+      "commit_sha": "e19b4c7a03d6f852b1a9e40c37d5f268a0b3c9e4",
+      "started_at": "2026-09-08T15:20:00+00:00",
+      "finished_at": "2026-09-08T15:26:00+00:00",
+      "status": "rolled_back",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_cw_20260908_rollback",
+      "service": "checkout-web",
+      "repository": "checkout-web",
+      "environment": "production",
+      "version": "v8.1.0",
+      "commit_sha": "a7d3f20e91b5c846d0e7a2f93b18c45d6e0f7a21",
+      "started_at": "2026-09-08T15:40:00+00:00",
+      "finished_at": "2026-09-08T15:44:00+00:00",
+      "status": "succeeded",
+      "rollback_of": "dep_cw_20260908"
+    },
+    {
+      "deployment_id": "dep_cw_20260910",
+      "service": "checkout-web",
+      "repository": "checkout-web",
+      "environment": "production",
+      "version": "v8.2.0",
+      "commit_sha": "62f8d1a5c0e7439b8d2f16a4c9e03b7d5a8f1c60",
+      "started_at": "2026-09-10T14:01:00+00:00",
+      "finished_at": "2026-09-10T14:04:00+00:00",
+      "status": "failed",
+      "rollback_of": null
+    }
+  ]
+}

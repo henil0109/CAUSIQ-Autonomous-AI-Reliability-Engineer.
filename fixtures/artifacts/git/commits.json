@@ -1,0 +1,94 @@
+{
+  "repositories": [
+    {
+      "repository": "shipment-writer",
+      "commits": [
+        {
+          "sha": "3c8e5a07f19d42b6c8e0a3f7d51b9e24a6c07f13",
+          "parent_sha": "9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2",
+          "author": "mina.sato",
+          "committed_at": "2026-09-10T14:22:00+00:00",
+          "subject": "docs: update on-call runbook",
+          "branch": "main",
+          "files": [
+            { "path": "docs/runbook.md", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2",
+          "parent_sha": "b41d09e6c2a7358f1d4b60e9a2c87f35d1e04a68",
+          "author": "alex.rivera",
+          "committed_at": "2026-09-09T15:55:00+00:00",
+          "subject": "Write carrier_code on shipment events",
+          "branch": "main",
+          "files": [
+            { "path": "src/shipment_writer/events.py", "change_type": "modified" },
+            { "path": "migrations/0042_add_shipment_carrier_code.sql", "change_type": "added" },
+            { "path": "tests/test_events.py", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "b41d09e6c2a7358f1d4b60e9a2c87f35d1e04a68",
+          "parent_sha": "5e0a7c91d4b2f8036a1e9c57b4d02f8e6a13c9d7",
+          "author": "mina.sato",
+          "committed_at": "2026-09-08T14:12:00+00:00",
+          "subject": "Refactor logging configuration",
+          "branch": "main",
+          "files": [
+            { "path": "src/shipment_writer/logging_config.py", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "5e0a7c91d4b2f8036a1e9c57b4d02f8e6a13c9d7",
+          "parent_sha": "0d83a6f1c47e29b5d10a8f3e6c92b7d4a15e8c30",
+          "author": "jordan.lee",
+          "committed_at": "2026-09-02T09:30:00+00:00",
+          "subject": "Fix retry backoff in batch writer",
+          "branch": "main",
+          "files": [
+            { "path": "src/shipment_writer/batch.py", "change_type": "modified" }
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "checkout-web",
+      "commits": [
+        {
+          "sha": "62f8d1a5c0e7439b8d2f16a4c9e03b7d5a8f1c60",
+          "parent_sha": "e19b4c7a03d6f852b1a9e40c37d5f268a0b3c9e4",
+          "author": "jordan.lee",
+          "committed_at": "2026-09-10T13:30:00+00:00",
+          "subject": "Add gift-message field to checkout form",
+          "branch": "main",
+          "files": [
+            { "path": "src/web/checkout_form.tsx", "change_type": "modified" },
+            { "path": "src/web/gift_message.tsx", "change_type": "added" }
+          ]
+        },
+        {
+          "sha": "e19b4c7a03d6f852b1a9e40c37d5f268a0b3c9e4",
+          "parent_sha": "a7d3f20e91b5c846d0e7a2f93b18c45d6e0f7a21",
+          "author": "alex.rivera",
+          "committed_at": "2026-09-08T14:50:00+00:00",
+          "subject": "Switch address lookup to the new geocoding client",
+          "branch": "main",
+          "files": [
+            { "path": "src/web/address_lookup.ts", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "a7d3f20e91b5c846d0e7a2f93b18c45d6e0f7a21",
+          "parent_sha": "c4e8a1d7b3f50926e8a4d1c7f3b09e52a6d8c1f7",
+          "author": "mina.sato",
+          "committed_at": "2026-09-04T10:40:00+00:00",
+          "subject": "Fix cart total rounding",
+          "branch": "main",
+          "files": [
+            { "path": "src/web/cart_total.ts", "change_type": "modified" }
+          ]
+        }
+      ]
+    }
+  ]
+}

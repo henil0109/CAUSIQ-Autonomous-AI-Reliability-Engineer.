@@ -6,10 +6,11 @@ analysis in which **every claim resolves to a specific recorded piece of evidenc
 is proposed, never executed without human approval, and verified afterwards.
 
 **Status:** Phase 0 (P0.1–P0.7) is complete, and Phase 1 is in progress: P1.1 (Airflow), P1.2
-(dbt) and P1.3 (data quality, warehouse freshness, and the `INC-002` freshness incident) are
-complete, with the P1.3.1 operator-surface fix on top. P1.4 (git and deployment evidence)
-onward has not started. A real agent drives the full capability layer end to end — four
-read-only evidence sources (warehouse, Airflow, dbt, data quality) and two seeded incidents —
+(dbt), P1.3 (data quality, warehouse freshness, and the `INC-002` freshness incident) and P1.4
+(git and deployment evidence, and the `INC-003` deployment/schema incident) are complete, with the
+P1.3.1 operator-surface fix on top. P1.6 onward has not started. A real agent drives the full
+capability layer end to end — six read-only evidence sources (warehouse, Airflow, dbt, data
+quality, git, deployments) and three seeded incidents —
 offline and deterministically by default, producing a schema-validated, citation-checked
 analysis that is persisted to disk. Nothing here is `production-ready`; see
 `docs/PHASE_0_PLAN.md` and `docs/PHASE_1_PLAN.md`.
@@ -33,15 +34,17 @@ This drives the *real* agent loop against the *real* tool-execution and authoriz
 real (auto-built on first use) DuckDB warehouse — only the model is a deterministic, scripted
 fake, so the whole thing is free, offline, and fast on a fresh clone, on Windows or Linux.
 
-Two incidents have a built-in dry-run script, each written for that incident alone:
+Three incidents have a built-in dry-run script, each written for that incident alone:
 
 | Incident | Failure shape | Evidence sources the dry run uses |
 |---|---|---|
 | `INC-001` | silent data regression (`revenue_daily` drops 82%) | warehouse |
 | `INC-002` | freshness failure (`revenue_daily` not refreshed for 2026-09-05) | data quality, warehouse, dbt, Airflow |
+| `INC-003` | deployment/schema incompatibility (writes to `raw.shipment_events` fail from 2026-09-10 14:00) | warehouse, deployments, git |
 
 ```bash
 uv run causiq investigate INC-002 --dry-run
+uv run causiq investigate INC-003 --dry-run
 ```
 
 The investigating agent holds read-only permissions only (`warehouse.read`, `artifacts.read`);
@@ -83,9 +86,10 @@ or root cause.
 
 The local warehouse (`var/warehouse/inc001.duckdb`) is built on first use and then reused. If
 `fixtures/warehouse/seed.sql` changes after you built it (as it did in P1.3, which added
-`analytics.model_refresh_log`), rebuild it with
-`uv run python scripts/seed_warehouse.py --force`; otherwise an `INC-002` dry run cannot read the
-table it needs.
+`analytics.model_refresh_log`, and in P1.4, which added `raw.shipment_events` and
+`raw.shipment_ingest_log`), rebuild it with
+`uv run python scripts/seed_warehouse.py --force`; otherwise an `INC-002` or `INC-003` dry run
+cannot read the tables it needs.
 
 ### Live investigation — requires `ANTHROPIC_API_KEY`
 
@@ -117,7 +121,7 @@ Then run the gate. It is offline and deterministic: **no API key, no network**.
 commands. Both use `uv run --no-sync`, because the working copy lives in a OneDrive-synced folder
 where uv's reinstall step intermittently hits a locked directory.
 
-Expected result: **608 passed, 3 skipped** (the skipped tests are the opt-in live suite, which
+Expected result: **732 passed, 3 skipped** (the skipped tests are the opt-in live suite, which
 needs an API key; CI deselects them with `-m "not live"`), 100% coverage, mypy and ruff clean.
 
 ## Documents
@@ -126,7 +130,7 @@ needs an API key; CI deselects them with `-m "not live"`), 100% coverage, mypy a
 |---|---|
 | [docs/ENGINEERING_CONTRACT.md](docs/ENGINEERING_CONTRACT.md) | The binding technical agreement: invariants, architecture, technology decisions, Claude usage contract, security model, testing contract, definition of done, and the 28-requirement traceability matrix |
 | [docs/PHASE_0_PLAN.md](docs/PHASE_0_PLAN.md) | The first vertical slice: the seeded incident, work breakdown, 19 acceptance criteria, and the explicit list of what is *not* being built yet |
-| [docs/PHASE_1_PLAN.md](docs/PHASE_1_PLAN.md) | The full-evidence-surface plan: the three seeded incident classes, evidence sources, the P1.1–P1.7 milestone sequence and what is delivered so far |
+| [docs/PHASE_1_PLAN.md](docs/PHASE_1_PLAN.md) | The full-evidence-surface plan: the three seeded incident classes, evidence sources, the P1.1–P1.7 milestone sequence (P1.5 was absorbed into P1.4) and what is delivered so far |
 | [docs/architecture/](docs/architecture/) | Execution-flow and data-flow diagrams for the code as it was at the end of P0.7 (the flow is unchanged; later evidence tools plug into the same registry) |
 | [docs/adr/](docs/adr/) | Architecture Decision Records 0001–0009 |
 

@@ -17,6 +17,7 @@ from causiq.clock import FrozenClock
 from causiq.config import Settings
 from causiq.domain import InvestigationRun, RunState
 from causiq.errors import ConfigurationError
+from causiq.evidence_substrate import DEFAULT_INCIDENT_DIR
 from causiq.ids import FixedIdGenerator
 from causiq.llm.anthropic_client import AnthropicModelClient
 from causiq.llm.fake_client import FakeModelClient
@@ -183,7 +184,12 @@ def test_budget_exceeded_run_still_persists_its_partial_evidence(
 # P1.3.1 - the operator surface must never attribute one incident's RCA to another
 # --------------------------------------------------------------------------- #
 def test_every_incident_fixture_has_its_own_dry_run_script() -> None:
-    assert set(_DRY_RUN_SCRIPTS) == {"INC-001", "INC-002"}
+    """Derived from the fixture directory, in both directions: a new incident
+    fixture without a script fails here (the P1.3.1 bug class), and a script
+    for a fixture that no longer exists fails here too."""
+    fixture_ids = {path.stem for path in DEFAULT_INCIDENT_DIR.glob("*.json")}
+    assert fixture_ids >= {"INC-001", "INC-002", "INC-003"}
+    assert fixture_ids == set(_DRY_RUN_SCRIPTS)
 
 
 def test_dry_run_selects_a_fresh_script_per_call(tmp_path: Path) -> None:
@@ -201,7 +207,7 @@ def test_dry_run_for_an_incident_without_a_script_fails_closed(tmp_path: Path) -
     with pytest.raises(ConfigurationError, match="no deterministic dry-run script") as excinfo:
         build_model_client(dry_run=True, settings=_settings(tmp_path), incident_id="INC-999")
     assert "INC-999" in str(excinfo.value)
-    assert "INC-001, INC-002" in str(excinfo.value)
+    assert "INC-001, INC-002, INC-003" in str(excinfo.value)
 
 
 def test_live_mode_ignores_the_dry_run_script_table(
@@ -239,6 +245,8 @@ def test_agent_permissions_are_read_only_and_cover_every_registered_tool(
         "query_airflow_runs",
         "query_dbt_run_results",
         "query_dq_check_results",
+        "query_git_commits",
+        "query_deployments",
     }
     for tool in registry:
         assert not tool.spec.mutating, tool.spec.name

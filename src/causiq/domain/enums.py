@@ -72,18 +72,21 @@ class Confidence(StrEnum):
 class EvidenceSource(StrEnum):
     """Systems Causiq may collect evidence from.
 
-    Phase 0 had exactly one. Phase 1 adds GIT and DEPLOYMENT as their tools
-    land - deliberately not declared before then, so the enum never describes
-    a capability that does not exist. AIRFLOW (P1.1), DBT (P1.2), and
-    DATA_QUALITY (P1.3) are the first three, added alongside
+    Phase 0 had exactly one. Phase 1 adds each source as its tool lands -
+    deliberately not declared before then, so the enum never describes a
+    capability that does not exist. AIRFLOW (P1.1), DBT (P1.2), DATA_QUALITY
+    (P1.3), and GIT and DEPLOYMENT (P1.4) were added alongside
     `causiq.tools.airflow.AirflowDagRunsTool`, `causiq.tools.dbt.DbtRunResultsTool`,
-    and `causiq.tools.dq.DqCheckResultsTool` respectively (ADR-0009).
+    `causiq.tools.dq.DqCheckResultsTool`, `causiq.tools.git.GitCommitsTool`,
+    and `causiq.tools.deployments.DeploymentsTool` respectively (ADR-0009).
     """
 
     WAREHOUSE = "warehouse"
     AIRFLOW = "airflow"
     DBT = "dbt"
     DATA_QUALITY = "data_quality"
+    GIT = "git"
+    DEPLOYMENT = "deployment"
 
 
 class HypothesisStatus(StrEnum):

@@ -30,12 +30,14 @@
       "type": "object"
     },
     "EvidenceSource": {
-      "description": "Systems Causiq may collect evidence from.\n\nPhase 0 had exactly one. Phase 1 adds GIT and DEPLOYMENT as their tools\nland - deliberately not declared before then, so the enum never describes\na capability that does not exist. AIRFLOW (P1.1), DBT (P1.2), and\nDATA_QUALITY (P1.3) are the first three, added alongside\n`causiq.tools.airflow.AirflowDagRunsTool`, `causiq.tools.dbt.DbtRunResultsTool`,\nand `causiq.tools.dq.DqCheckResultsTool` respectively (ADR-0009).",
+      "description": "Systems Causiq may collect evidence from.\n\nPhase 0 had exactly one. Phase 1 adds each source as its tool lands -\ndeliberately not declared before then, so the enum never describes a\ncapability that does not exist. AIRFLOW (P1.1), DBT (P1.2), DATA_QUALITY\n(P1.3), and GIT and DEPLOYMENT (P1.4) were added alongside\n`causiq.tools.airflow.AirflowDagRunsTool`, `causiq.tools.dbt.DbtRunResultsTool`,\n`causiq.tools.dq.DqCheckResultsTool`, `causiq.tools.git.GitCommitsTool`,\nand `causiq.tools.deployments.DeploymentsTool` respectively (ADR-0009).",
       "enum": [
         "warehouse",
         "airflow",
         "dbt",
-        "data_quality"
+        "data_quality",
+        "git",
+        "deployment"
       ],
       "title": "EvidenceSource",
       "type": "string"

@@ -1,7 +1,7 @@
 # Causiq — Phase 1 Evidence Surface Plan
 
 **Phase:** P1 — Full Evidence Surface
-**Status:** Approved — P1.1, P1.2, P1.3 and the P1.3.1 operator-surface fix complete; P1.4 onward not yet started
+**Status:** Approved — P1.1, P1.2, P1.3, the P1.3.1 operator-surface fix, and P1.4 (git + deployment evidence + `INC-003`) complete; P1.6 onward not yet started
 **Depends on:** `ENGINEERING_CONTRACT.md` v1.0, `PHASE_0_PLAN.md` (Phase 0 complete, P0.1–P0.7)
 **Last updated:** 2026-12-07
 
@@ -57,7 +57,7 @@ exactly like `INC-001`'s `revenue_daily` filter defect.
 - **Distinguishing skill:** noticing a negative (nothing happened) and connecting it across
   systems that are never directly compared by default.
 
-### Class B — Deployment / schema incompatibility
+### Class B — Deployment / schema incompatibility — **solved by `INC-003` (P1.4)**
 
 - **Symptom:** writes into a table begin failing (or silently corrupting) starting at a specific
   time, with no upstream volume change.
@@ -94,9 +94,9 @@ generalizes rather than evidence the agent memorized one shape.
 | Airflow | `AIRFLOW` | **Delivered, P1.1** | `query_airflow_runs` |
 | dbt | `DBT` | **Delivered, P1.2** | `query_dbt_run_results` |
 | Data-quality results | `DATA_QUALITY` | **Delivered, P1.3** | `query_dq_check_results` |
-| Git | `GIT` | Deferred | P1.4 |
-| Deployment records | `DEPLOYMENT` | Deferred | P1.4 |
-| Schema history | *(none yet — may reuse `WAREHOUSE`)* | Deferred | Decide at P1.5: likely additional DuckDB tables under `query_warehouse`, not a sixth tool (§8) |
+| Git | `GIT` | **Delivered, P1.4** | `query_git_commits` |
+| Deployment records | `DEPLOYMENT` | **Delivered, P1.4** | `query_deployments` |
+| Schema history | *(no source of its own)* | **Decided, P1.4** | `information_schema` through `query_warehouse` (plus a commit's changed migration files); no further tool (§12) |
 
 Every source is a `Tool` (ADR-0009). `Permission.ARTIFACTS_READ` is the one shared read
 permission across every non-warehouse source — sources are attributed by `EvidenceSource`/tool
@@ -110,8 +110,8 @@ name, not by a separate permission each.
 | **P1.2** | dbt `run_results.json` tool | Second source; still no full incident wired |
 | **P1.3** | DQ-results tool + `analytics.model_refresh_log` warehouse extension + `INC-002` + integration test (**this milestone, complete**) | First of the 3 required incident-class proofs (Class A) — **met** |
 | **P1.3.1** | Operator-surface fix: `ARTIFACTS_READ` for the runner identity, a per-incident dry-run script (`INC-001`, `INC-002`), and fail-closed for any incident without one (**complete**) | The CLI now investigates `INC-002` with all four sources instead of reporting `INC-001`'s root cause |
-| P1.4 | Git-log tool + deployment-records tool | Enables Class B |
-| P1.5 | `INC-003` fixtures + integration test; decide whether schema history needs a new tool or reuses `query_warehouse` | Second proof (Class B) |
+| **P1.4** | Git tool + deployment tool + `INC-003` (fixtures, warehouse tables, dry-run script, integration tests) (**complete**) | Second of the 3 required incident-class proofs (Class B) — **met** |
+| P1.5 | *Absorbed into P1.4* — `INC-003` and the schema-history decision were delivered there | — |
 | P1.6 | `INC-004` fixtures + integration test, reusing P1.2/P1.4 tools | Third proof (Class C) — P1 exit criterion met |
 | P1.7 | Cross-incident regression suite, this document finalized, ADR consolidation, final P1 acceptance review | Phase close |
 
@@ -184,7 +184,7 @@ Listing these is as important as the scope itself — each is deferred for a sta
 | A shared artifact-tool base class | No second concrete tool exists yet to validate its shape against (ADR-0009). |
 | `INC-002`/`INC-003`/`INC-004` | Each needs evidence sources that don't exist yet. |
 | A per-source `Permission` (e.g. `AIRFLOW_READ`) | No security distinction it would buy yet; revisit at P5 if mutating remediation tools change the calculus. |
-| A sixth tool for "schema history" | May be additional `query_warehouse` tables instead — decide at P1.5 with the actual need in front of us, not speculatively now. |
+| A sixth tool for "schema history" | Decided at P1.4: not needed — `information_schema` is already readable through `query_warehouse` (§12). |
 | Multi-agent orchestration, A2A, MCP | P2/P6. |
 | OpenTelemetry, Langfuse exporters | P3. The `Tracer` port and span vocabulary already exist (P0.4); only the exporter is deferred. |
 | Evaluation harness, LLM-as-Judge | P4. |
@@ -229,7 +229,7 @@ P1.2 (`DbtRunResultsTool`) followed this same pattern and is also complete. P1.3
 (`DqCheckResultsTool` + `analytics.model_refresh_log` + `INC-002`) closed the first of the three
 required incident-class proofs — `Investigator`, `ToolExecutor`, `ToolRegistry`, `authz`,
 `EvidenceLedger`, and `evidence/ledger.py` all remained unmodified through all three milestones.
-P1.4 planning begins next.
+P1.4 (`GitCommitsTool`, `DeploymentsTool`, `INC-003`) then closed the second class (§12).
 
 ## 11. P1.3.1 — Operator Surface Reliability
 
@@ -252,3 +252,42 @@ domain models and the fixtures are unchanged):
 
 Tests: `tests/integration/test_runner_dry_run_incidents.py` (the shipped scripts through the real
 runner), plus additions to `tests/unit/test_runner.py` and `tests/unit/test_cli.py`.
+
+## 12. P1.4 — Git + Deployment evidence and INC-003
+
+Delivered, through the unmodified `Investigator`, `ToolExecutor`, `ToolRegistry`, `authz`,
+`EvidenceLedger` and citation validation (the only domain change is two new `EvidenceSource`
+members, `GIT` and `DEPLOYMENT`; the two golden schemas that embed that enum were regenerated):
+
+- **`query_git_commits(repository)`** (`tools/git.py`, `git_substrate.py`,
+  `fixtures/artifacts/git/commits.json`) - one repository's bounded commit history, newest first:
+  sha, parent, author, commit time, subject, branch and changed files (path + change type).
+- **`query_deployments(environment)`** (`tools/deployments.py`, `deployment_substrate.py`,
+  `fixtures/artifacts/deployments/deployments.json`) - every deployment to `production` or
+  `staging`, across services, newest first: id, service, repository, version, deployed commit
+  sha, start/finish, status (`succeeded`/`failed`/`rolled_back`) and `rollback_of`. The key is the
+  environment, not a service, because "what shipped to production?" is the question an incident
+  asks first and a service key would require already knowing the culprit.
+- Both are `ARTIFACTS_READ`, `mutating=False`, fixture-backed (no `git`, no network, no deployment
+  system), and follow ADR-0009's per-source loader pattern. No new permission, base class or
+  abstraction; `_AGENT_PERMISSIONS` is unchanged.
+- **`INC-003`** (`fixtures/incidents/INC-003.json`; symptoms only - it names no service, commit or
+  cause) with two additive warehouse tables, `raw.shipment_events` (no `carrier_code` column) and
+  `raw.shipment_ingest_log`. The Git, deployment and warehouse fixtures are each authored by
+  hand and none is derived from another. The shipped dry run makes four calls (ingest-log
+  summary, the table's columns via `information_schema`, production deployments, the
+  `shipment-writer` commits) across three sources and concludes with six cited claims.
+- **What the investigation does not claim.** Nothing in the evidence shows whether or why migration
+  0042 was applied - there is no migration-execution record - and nothing records which service
+  owns `raw.shipment_events`. The analysis states both under `limitations` and names no reason
+  for the missing column.
+- **Fixture coherence.** Because the fixtures are independent, `tests/integration/
+  test_inc003_agent_investigation.py` checks that every deployed commit exists in the Git
+  fixture and that the scenario timeline is coherent; the loaders themselves never import each
+  other.
+- **Guard.** `tests/unit/test_runner.py` derives the incident list from `fixtures/incidents/` and
+  requires a dry-run script for every fixture (and no script without a fixture).
+
+Remaining for Phase 1: P1.6 (`INC-004`, Class C) and P1.7 (cross-incident regression, final
+acceptance, ADR consolidation - including whether the five near-identical artifact loaders
+warrant a shared helper, which ADR-0009's drift guard leaves to that review).

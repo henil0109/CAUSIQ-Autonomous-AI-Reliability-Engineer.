@@ -128,3 +128,53 @@ INSERT INTO analytics.model_refresh_log (model_name, order_date, refreshed_at) V
     ('daily_revenue_pipeline', DATE '2026-09-06', TIMESTAMP '2026-09-06 00:21:00'),
     ('customer_ltv',           DATE '2026-09-06', TIMESTAMP '2026-09-06 01:01:00');
     -- customer_ltv / 2026-09-07: no successful write recorded.
+
+-- --------------------------------------------------------------------------
+-- raw.shipment_events and raw.shipment_ingest_log - P1.4 (INC-003): a table a
+-- writer service inserts into, and that writer's own attempt log. Fully
+-- additive - nothing above is touched.
+--
+-- Independently authored warehouse-side observations, planted by hand like
+-- raw.orders above: they are not computed from, generated from, or kept in
+-- sync with the Git or deployment fixtures, and they carry no root cause.
+--
+-- The facts planted here: the shipment_events table has exactly four columns
+-- (no carrier_code). The writer attempts a write every 10 minutes from 12:00
+-- to 16:00 on 2026-09-10 (25 attempts). The attempts through 13:50 succeed
+-- (12 attempts, each leaving one row in shipment_events); every attempt from
+-- 14:00 on fails with a Binder Error naming a carrier_code column. Attempt
+-- volume itself never changes.
+-- --------------------------------------------------------------------------
+CREATE TABLE raw.shipment_events (
+    event_id BIGINT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    event_ts TIMESTAMP NOT NULL,
+    event_type VARCHAR NOT NULL
+);
+
+INSERT INTO raw.shipment_events
+SELECT
+    9000 + i                                                  AS event_id,
+    100000 + i * 7                                            AS order_id,
+    TIMESTAMP '2026-09-10 12:00:00' + INTERVAL (i * 10) MINUTE AS event_ts,
+    CASE i % 3 WHEN 0 THEN 'DISPATCHED' WHEN 1 THEN 'IN_TRANSIT' ELSE 'DELIVERED' END
+                                                              AS event_type
+FROM range(12) AS events(i);
+
+CREATE TABLE raw.shipment_ingest_log (
+    attempted_at TIMESTAMP PRIMARY KEY,
+    status VARCHAR NOT NULL,
+    error_message VARCHAR
+);
+
+INSERT INTO raw.shipment_ingest_log
+SELECT
+    attempted_at,
+    CASE WHEN attempted_at <= TIMESTAMP '2026-09-10 13:50:00' THEN 'ok' ELSE 'failed' END,
+    CASE WHEN attempted_at <= TIMESTAMP '2026-09-10 13:50:00' THEN NULL
+         ELSE 'Binder Error: table "shipment_events" does not have a column named "carrier_code"'
+    END
+FROM (
+    SELECT TIMESTAMP '2026-09-10 12:00:00' + INTERVAL (i * 10) MINUTE AS attempted_at
+    FROM range(25) AS attempts(i)
+);

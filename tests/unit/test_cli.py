@@ -110,6 +110,28 @@ def test_inc002_dry_run_reports_inc002s_own_root_cause(
     assert "PENDING_CAPTURE" not in out.out
 
 
+def test_inc003_dry_run_reports_inc003s_own_root_cause_and_limitations(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_db_path: Path,
+) -> None:
+    """Runs against a freshly built warehouse for the same reason the INC-002
+    test does: a `var/warehouse` file built before P1.4 lacks INC-003's tables."""
+    monkeypatch.setattr(
+        runner, "build_registry", lambda: build_registry(warehouse_path=warehouse_db_path)
+    )
+    exit_code = main(["investigate", "INC-003", "--dry-run"])
+
+    assert exit_code == _EXIT_COMPLETED
+    out = capsys.readouterr()
+    assert "incident:  inc_INC-003" in out.out
+    assert "state:     completed" in out.out
+    assert "evidence:  4 record(s)" in out.out
+    assert "carrier_code" in out.out
+    assert "PENDING_CAPTURE" not in out.out
+    assert "load_orders" not in out.out
+
+
 def test_dry_run_for_an_incident_without_a_script_is_a_clean_usage_error(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

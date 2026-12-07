@@ -186,3 +186,66 @@ def test_inc001_fixture_file_exists_at_the_documented_path() -> None:
 def test_incident_detected_at_is_timezone_aware() -> None:
     incident = load_incident_by_id("INC-001")
     assert incident.detected_at.tzinfo is not None
+
+
+# --------------------------------------------------------------------------- #
+# raw.shipment_events / raw.shipment_ingest_log - P1.4 (INC-003)
+# --------------------------------------------------------------------------- #
+def _query(warehouse_db_path: Path, sql: str) -> list[tuple[object, ...]]:
+    con = duckdb.connect(str(warehouse_db_path), read_only=True)
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def test_shipment_events_has_exactly_four_columns_and_no_carrier_code(
+    warehouse_db_path: Path,
+) -> None:
+    rows = _query(
+        warehouse_db_path,
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = 'raw' AND table_name = 'shipment_events' ORDER BY ordinal_position",
+    )
+    assert [r[0] for r in rows] == ["event_id", "order_id", "event_ts", "event_type"]
+
+
+def test_shipment_events_stop_at_the_last_successful_write(warehouse_db_path: Path) -> None:
+    ((count, last),) = _query(
+        warehouse_db_path, "SELECT count(*), max(event_ts) FROM raw.shipment_events"
+    )
+    assert count == 12
+    assert str(last) == "2026-09-10 13:50:00"
+
+
+def test_ingest_log_attempts_continue_every_ten_minutes_but_fail_from_1400(
+    warehouse_db_path: Path,
+) -> None:
+    rows = _query(
+        warehouse_db_path,
+        "SELECT status, count(*), min(attempted_at), max(attempted_at), max(error_message) "
+        "FROM raw.shipment_ingest_log GROUP BY status ORDER BY status",
+    )
+    by_status = {r[0]: r for r in rows}
+    assert by_status["ok"][1] == 12
+    assert str(by_status["ok"][3]) == "2026-09-10 13:50:00"
+    assert by_status["failed"][1] == 13
+    assert str(by_status["failed"][2]) == "2026-09-10 14:00:00"
+    assert str(by_status["failed"][3]) == "2026-09-10 16:00:00"
+    assert "carrier_code" in str(by_status["failed"][4])
+    assert by_status["ok"][4] is None
+
+    gaps = _query(
+        warehouse_db_path,
+        "SELECT DISTINCT date_diff('minute', lag(attempted_at) OVER (ORDER BY attempted_at), "
+        "attempted_at) FROM raw.shipment_ingest_log",
+    )
+    assert {g[0] for g in gaps} == {None, 10}
+
+
+def test_inc001_and_inc002_data_is_untouched_by_the_additive_tables(
+    warehouse_db_path: Path,
+) -> None:
+    assert _query(warehouse_db_path, "SELECT count(*) FROM raw.orders") == [(630,)]
+    assert _query(warehouse_db_path, "SELECT count(*) FROM analytics.revenue_daily") == [(14,)]
+    assert _query(warehouse_db_path, "SELECT count(*) FROM analytics.model_refresh_log") == [(8,)]

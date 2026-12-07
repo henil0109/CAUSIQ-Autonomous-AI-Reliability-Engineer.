@@ -81,7 +81,9 @@ from causiq.llm.ports import (
 from causiq.tools import ToolRegistry
 from causiq.tools.airflow import AirflowDagRunsTool
 from causiq.tools.dbt import DbtRunResultsTool
+from causiq.tools.deployments import DeploymentsTool
 from causiq.tools.dq import DqCheckResultsTool
+from causiq.tools.git import GitCommitsTool
 from causiq.tools.warehouse import QueryWarehouseTool
 
 #: The identity every CLI-driven investigation runs under. One fixed identity
@@ -349,6 +351,158 @@ def _inc002_script() -> list[ScriptEntry]:
     ]
 
 
+def _inc003_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
+    """INC-003's scripted conclusion, citing the four evidence ids the earlier
+    scripted tool calls actually produced - read back from the conversation,
+    never hardcoded (Engineering Contract, P0.6 9).
+
+    Ids, in call order: [0] the ingest-log summary, [1] the table's columns,
+    [2] the production deployments, [3] the shipment-writer commits. The
+    analysis states what those four records show and, in `limitations`, what
+    they do not: no evidence says whether or why migration 0042 was applied,
+    and none records which service owns the table."""
+    ids = _evidence_ids_in(history)
+    claims = (
+        (
+            "Every write attempt from 14:00 on 2026-09-10 failed with a Binder Error "
+            "naming a carrier_code column missing from shipment_events; the last "
+            "success was at 13:50. Attempts continued every 10 minutes (12 ok, 13 "
+            "failed), so attempt volume did not change.",
+            (ids[0],),
+        ),
+        (
+            "raw.shipment_events has the columns event_id, order_id, event_ts and "
+            "event_type - there is no carrier_code column.",
+            (ids[1],),
+        ),
+        (
+            "Production deployment dep_sw_20260910 of shipment-writer v3.8.0 "
+            "(commit 9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2) finished successfully "
+            "at 13:58, after the last successful write (13:50) and before the first "
+            "failed one (14:00).",
+            (ids[0], ids[2]),
+        ),
+        (
+            "That deployed commit is 'Write carrier_code on shipment events': it "
+            "modifies src/shipment_writer/events.py and adds "
+            "migrations/0042_add_shipment_carrier_code.sql.",
+            (ids[2], ids[3]),
+        ),
+        (
+            "The only other production deployment near the onset, checkout-web "
+            "v8.2.0 (dep_cw_20260910), started at 14:01 - after the first failure - "
+            "and has status failed, so it did not go live.",
+            (ids[0], ids[2]),
+        ),
+        (
+            "The latest shipment-writer commit, 'docs: update on-call runbook' "
+            "(3c8e5a07f19d42b6c8e0a3f7d51b9e24a6c07f13), was committed at 14:22 "
+            "after the onset and is not the deployed commit.",
+            (ids[2], ids[3]),
+        ),
+    )
+    return ModelTurn(
+        analysis=Analysis(
+            outcome=AnalysisOutcome.COMPLETED,
+            summary=(
+                "Writes to raw.shipment_events began failing at 14:00 on 2026-09-10, "
+                "shortly after a production deployment of shipment-writer whose commit "
+                "writes a carrier_code column that the table does not have."
+            ),
+            root_cause=(
+                "Production deployment dep_sw_20260910 (shipment-writer v3.8.0, commit "
+                "9f2c41e7a85d3b06c9f1e27d4a83b5c06e19d7f2, finished 13:58) shipped a "
+                "change whose subject is 'Write carrier_code on shipment events'. "
+                "raw.shipment_events has no carrier_code column, and every write "
+                "attempt since 14:00 failed with an error naming that column."
+            ),
+            claims=tuple(
+                Claim(statement=statement, citations=citations) for statement, citations in claims
+            ),
+            confidence=Confidence.HIGH,
+            limitations=(
+                "Nothing in the available evidence shows whether or why migration 0042 "
+                "was applied to the warehouse - there is no migration-execution record - "
+                "so the reason the column is missing is not established. No record "
+                "states that shipment-writer owns raw.shipment_events; that link is "
+                "inferred from the commit subject, its changed files and the error "
+                "text."
+            ),
+        )
+    )
+
+
+def _inc003_script() -> list[ScriptEntry]:
+    """A deterministic, offline script for INC-003 (a deployment/schema
+    incompatibility) that drives the real stack through three independent
+    sources, in the order a human investigator would: when and how the writes
+    failed, whether the table has the column the error names, what was
+    deployed to production around then, and what the deployed commit changed.
+    Same pattern, under test, as
+    `tests/integration/test_inc003_agent_investigation.py`."""
+    return [
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_1",
+                    tool_name="query_warehouse",
+                    arguments={
+                        "sql": (
+                            "SELECT status, count(*) AS attempts, "
+                            "min(attempted_at) AS first_attempt, "
+                            "max(attempted_at) AS last_attempt, "
+                            "max(error_message) AS error_message "
+                            "FROM raw.shipment_ingest_log GROUP BY status ORDER BY status"
+                        ),
+                        "reason": "Establish when writes started failing and with what error.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_2",
+                    tool_name="query_warehouse",
+                    arguments={
+                        "sql": (
+                            "SELECT column_name, data_type FROM information_schema.columns "
+                            "WHERE table_schema = 'raw' AND table_name = 'shipment_events' "
+                            "ORDER BY ordinal_position"
+                        ),
+                        "reason": "Check whether the table has the column the error names.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_3",
+                    tool_name="query_deployments",
+                    arguments={
+                        "environment": "production",
+                        "reason": "See what was deployed to production around the onset.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_4",
+                    tool_name="query_git_commits",
+                    arguments={
+                        "repository": "shipment-writer",
+                        "reason": "See what the deployed commit changed.",
+                    },
+                ),
+            )
+        ),
+        _inc003_final_turn,
+    ]
+
+
 #: Incident id (the bare fixture id, e.g. `INC-001`) -> a factory for that
 #: incident's deterministic dry-run script. A factory, not a shared list,
 #: because `FakeModelClient` consumes its script in place. An incident absent
@@ -357,6 +511,7 @@ def _inc002_script() -> list[ScriptEntry]:
 _DRY_RUN_SCRIPTS: dict[str, Callable[[], list[ScriptEntry]]] = {
     "INC-001": _inc001_script,
     "INC-002": _inc002_script,
+    "INC-003": _inc003_script,
 }
 
 
@@ -384,7 +539,8 @@ def build_model_client(*, dry_run: bool, settings: Settings, incident_id: str) -
 def build_registry(*, warehouse_path: Path = DEFAULT_WAREHOUSE_PATH) -> ToolRegistry:
     """The real tool registry: `query_warehouse` plus every registered
     artifact-evidence tool (P1.1 adds `query_airflow_runs`, P1.2 adds
-    `query_dbt_run_results`, P1.3 adds `query_dq_check_results`).
+    `query_dbt_run_results`, P1.3 adds `query_dq_check_results`, P1.4 adds
+    `query_git_commits` and `query_deployments`).
 
     Building the warehouse file on first use (rather than requiring a
     separate manual step) is what lets a fresh clone reach a working
@@ -393,9 +549,9 @@ def build_registry(*, warehouse_path: Path = DEFAULT_WAREHOUSE_PATH) -> ToolRegi
     a new way of writing to the warehouse, only a convenience call to the
     existing one (`causiq.evidence_substrate` remains the only module that
     opens the file read-write). `AirflowDagRunsTool`/`DbtRunResultsTool`/
-    `DqCheckResultsTool` need no equivalent bootstrap step - each fixture is a
-    static, already-committed file (P1 architecture plan §9), so each tool is
-    simply constructed and registered.
+    `DqCheckResultsTool`/`GitCommitsTool`/`DeploymentsTool` need no equivalent
+    bootstrap step - each fixture is a static, already-committed file (P1
+    architecture plan §9), so each tool is simply constructed and registered.
     """
     if not warehouse_path.exists():
         build_warehouse_db(warehouse_path)
@@ -404,6 +560,8 @@ def build_registry(*, warehouse_path: Path = DEFAULT_WAREHOUSE_PATH) -> ToolRegi
     registry.register(AirflowDagRunsTool())
     registry.register(DbtRunResultsTool())
     registry.register(DqCheckResultsTool())
+    registry.register(GitCommitsTool())
+    registry.register(DeploymentsTool())
     return registry
 
 

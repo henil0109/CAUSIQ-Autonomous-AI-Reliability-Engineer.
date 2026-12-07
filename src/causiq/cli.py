@@ -68,7 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Use a scripted, deterministic fake model instead of the real "
             "Anthropic API - no network access, no ANTHROPIC_API_KEY required. "
-            "Only incidents with a built-in script are supported (INC-001, INC-002); "
+            "Only incidents with a built-in script are supported (INC-001, INC-002, INC-003); "
             "any other incident exits with an error."
         ),
     )

@@ -174,3 +174,31 @@ This milestone also exercised the pattern's first real multi-source consumer: `I
 run, through the unmodified `Investigator`/`ToolExecutor`/citation-validation path -
 `tests/integration/test_inc002_agent_investigation.py` is the proof. `EvidenceSource.DATA_QUALITY`
 is now delivered; `GIT` and `DEPLOYMENT` remain undeclared until their own tools land (P1.4).
+
+## Amendment (2026-12-07, during P1.4)
+
+Git and deployment records followed the pattern a fourth and fifth time: sibling loaders
+`src/causiq/git_substrate.py` and `src/causiq/deployment_substrate.py`, and tools
+`src/causiq/tools/git.py` (`GitCommitsTool`, `source=EvidenceSource.GIT`) and
+`src/causiq/tools/deployments.py` (`DeploymentsTool`, `source=EvidenceSource.DEPLOYMENT`), both
+`permission=Permission.ARTIFACTS_READ`, `mutating=False`. `EvidenceSource.GIT` and `DEPLOYMENT`
+are now delivered. Two points worth recording:
+
+- **Lookup keys.** Git is keyed by repository name (the same identifier pattern as Airflow's
+  `dag_id`). Deployments are keyed by *environment*, a closed `Literal["production", "staging"]`
+  rather than a service name, because the incident question is "what shipped to production around
+  the failure?" and a service key would hand the model the culprit. A closed enum cannot be a path.
+  Both tools return the whole bounded history for their key, like the other three: no date range,
+  no filters.
+- **Independence.** The Git and deployment fixtures are authored separately and neither loader
+  knows the other exists; that a deployment names a commit present in the Git fixture is asserted
+  by an integration test over the two committed files, never by generating one from the other.
+- **Schema history is not a tool.** The Phase 1 plan deferred this decision. `INC-003` needs "does
+  the table have the column the error names?", and `query_warehouse` already answers that through
+  `information_schema.columns`; a migration's *existence* is visible in a commit's changed files.
+  No migration-execution evidence exists, and none is invented.
+
+The "guard against drift" note was reconsidered again: the five loaders now repeat a few dozen
+lines of identical read/parse/validate boilerplate each. That duplication is real but still
+shallow, the hardened loaders were deliberately not refactored in P1.4, and the question is left
+to the P1.7 ADR consolidation.
