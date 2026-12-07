@@ -202,3 +202,48 @@ The "guard against drift" note was reconsidered again: the five loaders now repe
 lines of identical read/parse/validate boilerplate each. That duplication is real but still
 shallow, the hardened loaders were deliberately not refactored in P1.4, and the question is left
 to the P1.7 ADR consolidation.
+
+
+## Amendment (2026-12-07, Phase 1 closure): the shared-loader question is closed
+
+**Question left open.** Five artifact sources now each have their own substrate loader
+(`artifact_substrate.py`, `dbt_substrate.py`, `dq_substrate.py`, `git_substrate.py`,
+`deployment_substrate.py`) and tool, and the "guard against drift" above says to extract a shared
+loader once a later tool copies real logic rather than a shape. P1.4 deferred the question to the
+Phase 1 closure review.
+
+**Decision: keep the five loaders separate. Do not extract a shared helper or base class.**
+
+**What is actually duplicated.** Inspected at Phase 1 close, per module: the read / parse /
+validate function (about 20 lines, differing only in the noun in three error messages), a
+five-line `_require_timezone` validator, a one-line `REPO_ROOT`, and a small index class (a `dict`
+built once, `load`, `get`, a names accessor). The tools' `run()` bodies share a similar
+lookup-or-raise shape. That is mechanical boilerplate, roughly a quarter of each ~160-line module.
+Everything else in each module - the pydantic models, their validators and the index semantics
+(Git is newest-first and unique by sha; deployments are keyed by environment, newest first, with
+`rollback_of` resolution; dbt and Airflow have their own result shapes) - differs and cannot be
+shared.
+
+**Why not extract.**
+- **The saving is small and the abstraction is not free.** A shared `load(path, model, label)`
+  plus a generic index would remove perhaps 25 lines per module while adding a generic type under
+  strict mypy, one more module that five hardened, 100%-covered files depend on, and parametrized
+  error text that existing tests pin.
+- **It would weaken the property each file states about itself.** Every loader documents and
+  enforces, in one readable place, that a model-supplied string never becomes a filesystem path
+  (a constant fixture path, a `dict.get`). Moving the reading code elsewhere splits that argument
+  across two files for no gain in safety.
+- **No harm from drift has occurred.** Across five sources there has been no defect traced to the
+  loaders diverging. The trigger in this ADR was copying *logic*; what is copied is boilerplate
+  that encodes no policy.
+- **Refactoring hardened modules at the close of a phase** adds risk without adding capability,
+  against the project's rule that every new component needs a concrete requirement.
+
+**Reopen if** any one of these happens: a sixth artifact source is added; a cross-cutting change
+must be applied identically to three or more loaders (for example a fixture size limit or a shared
+error context); or a defect is traced to the loaders having diverged. If reopened, extract a
+single plain function, not a base class, and keep each module's path-injection statement in
+place.
+
+The earlier amendment's note that the duplication "is left to the P1.7 ADR consolidation" is
+resolved by this decision. Status remains Accepted.

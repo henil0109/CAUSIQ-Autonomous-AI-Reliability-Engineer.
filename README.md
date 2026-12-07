@@ -5,12 +5,13 @@ from authorized systems, correlates it on a shared incident timeline, and produc
 analysis in which **every claim resolves to a specific recorded piece of evidence**. Remediation
 is proposed, never executed without human approval, and verified afterwards.
 
-**Status:** Phase 0 (P0.1–P0.7) is complete, and Phase 1 is in progress: P1.1 (Airflow), P1.2
-(dbt), P1.3 (data quality, warehouse freshness, and the `INC-002` freshness incident) and P1.4
-(git and deployment evidence, and the `INC-003` deployment/schema incident) and P1.6 (the `INC-004`
-silent transformation regression) are complete, with the P1.3.1 operator-surface fix. P1.7 has not
-started. A real agent drives the full capability layer end to end — six read-only evidence sources
-(warehouse, Airflow, dbt, data quality, git, deployments) and four seeded incidents —
+**Status:** Phase 0 (P0.1–P0.7) and Phase 1 are complete. Phase 1 delivered P1.1 (Airflow), P1.2
+(dbt), P1.3 (data quality, warehouse freshness, and the `INC-002` freshness incident), P1.4 (git
+and deployment evidence, and the `INC-003` deployment/schema incident), the P1.3.1
+operator-surface fix, P1.6 (the `INC-004` silent transformation regression) and P1.7 (the
+cross-incident regression gate and closure review). Phase 2 has not started. A real agent drives
+the full capability layer end to end — six read-only evidence sources (warehouse, Airflow, dbt,
+data quality, git, deployments) and four seeded incidents —
 offline and deterministically by default, producing a schema-validated, citation-checked
 analysis that is persisted to disk. Nothing here is `production-ready`; see
 `docs/PHASE_0_PLAN.md` and `docs/PHASE_1_PLAN.md`.
@@ -124,7 +125,7 @@ Then run the gate. It is offline and deterministic: **no API key, no network**.
 commands. Both use `uv run --no-sync`, because the working copy lives in a OneDrive-synced folder
 where uv's reinstall step intermittently hits a locked directory.
 
-Expected result: **758 passed, 3 skipped** (the skipped tests are the opt-in live suite, which
+Expected result: **767 passed, 3 skipped** (the skipped tests are the opt-in live suite, which
 needs an API key; CI deselects them with `-m "not live"`), 100% coverage, mypy and ruff clean.
 
 ## Documents
@@ -133,7 +134,7 @@ needs an API key; CI deselects them with `-m "not live"`), 100% coverage, mypy a
 |---|---|
 | [docs/ENGINEERING_CONTRACT.md](docs/ENGINEERING_CONTRACT.md) | The binding technical agreement: invariants, architecture, technology decisions, Claude usage contract, security model, testing contract, definition of done, and the 28-requirement traceability matrix |
 | [docs/PHASE_0_PLAN.md](docs/PHASE_0_PLAN.md) | The first vertical slice: the seeded incident, work breakdown, 19 acceptance criteria, and the explicit list of what is *not* being built yet |
-| [docs/PHASE_1_PLAN.md](docs/PHASE_1_PLAN.md) | The full-evidence-surface plan: the three seeded incident classes, evidence sources, the P1.1–P1.7 milestone sequence (P1.5 was absorbed into P1.4) and what is delivered so far (through P1.6) |
+| [docs/PHASE_1_PLAN.md](docs/PHASE_1_PLAN.md) | The full-evidence-surface plan: the three seeded incident classes, evidence sources, the P1.1–P1.7 milestone sequence (P1.5 was absorbed into P1.4) and what is delivered (Phase 1 is complete, through the P1.7 closure review) |
 | [docs/architecture/](docs/architecture/) | Execution-flow and data-flow diagrams for the code as it was at the end of P0.7 (the flow is unchanged; later evidence tools plug into the same registry) |
 | [docs/adr/](docs/adr/) | Architecture Decision Records 0001–0009 |
 

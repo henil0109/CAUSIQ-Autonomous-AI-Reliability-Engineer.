@@ -1,7 +1,7 @@
 # Causiq — Phase 1 Evidence Surface Plan
 
 **Phase:** P1 — Full Evidence Surface
-**Status:** Approved — P1.1, P1.2, P1.3, the P1.3.1 operator-surface fix, P1.4 (git + deployment evidence + `INC-003`) and P1.6 (`INC-004`) complete; P1.7 not yet started
+**Status:** Approved — P1.1, P1.2, P1.3, the P1.3.1 operator-surface fix, P1.4 (git + deployment evidence + `INC-003`), P1.6 (`INC-004`) and P1.7 (cross-incident regression and closure review) complete - **Phase 1 is closed (§14)**; Phase 2 not started
 **Depends on:** `ENGINEERING_CONTRACT.md` v1.0, `PHASE_0_PLAN.md` (Phase 0 complete, P0.1–P0.7)
 **Last updated:** 2026-12-07
 
@@ -36,9 +36,9 @@ different evidence combinations.
 
 ## 3. The Three Seeded Incident Classes
 
-None of these is implemented yet (P1.1 seeds no incident at all — see §6). This section fixes the
-target shape so later milestones build toward a known, reviewed design rather than improvising
-per-milestone.
+All three are now delivered (`INC-002`, `INC-003`, `INC-004`). This section fixes the target shape
+they were built toward, so each milestone followed a known, reviewed design rather than
+improvising per-milestone.
 
 Across all three, the Phase 0 discipline holds unchanged: fixtures plant **facts only** — no field
 named `root_cause`, no causal conclusion encoded as data. The true cause must be a *derivable
@@ -118,7 +118,7 @@ name, not by a separate permission each.
 | **P1.4** | Git tool + deployment tool + `INC-003` (fixtures, warehouse tables, dry-run script, integration tests) (**complete**) | Second of the 3 required incident-class proofs (Class B) — **met** |
 | P1.5 | *Absorbed into P1.4* — `INC-003` and the schema-history decision were delivered there | — |
 | **P1.6** | `INC-004` fixtures + integration test, reusing the warehouse, dbt, git and deployment tools; no new tool, source, permission or enum member (**complete**) | Third proof (Class C) — P1 exit criterion met |
-| P1.7 | Cross-incident regression suite, this document finalized, ADR consolidation, final P1 acceptance review | Phase close |
+| **P1.7** | Cross-incident regression gate over all four incidents, this document finalized, the ADR-0009 loader decision, final P1 acceptance review (**complete - §14**) | Phase close |
 
 Each milestone is scoped to be independently reviewable and committable, matching the discipline
 Phase 0's sub-phases (P0.1–P0.7) already established.
@@ -182,6 +182,9 @@ representative Airflow source adapter.
 ## 8. Explicit Deferrals
 
 Listing these is as important as the scope itself — each is deferred for a stated reason.
+*(Recorded at P1.1. The dbt, DQ, git and deployment tools and the three incidents were delivered
+later - §5 holds the delivered state; the multi-agent, observability, evaluation, remediation and
+deployment rows remain deferred beyond Phase 1.)*
 
 | Not building yet | Why not yet |
 |---|---|
@@ -293,9 +296,8 @@ members, `GIT` and `DEPLOYMENT`; the two golden schemas that embed that enum wer
 - **Guard.** `tests/unit/test_runner.py` derives the incident list from `fixtures/incidents/` and
   requires a dry-run script for every fixture (and no script without a fixture).
 
-Remaining for Phase 1: P1.7 (cross-incident regression, final acceptance, ADR consolidation -
-including whether the five near-identical artifact loaders warrant a shared helper, which
-ADR-0009's drift guard leaves to that review).
+Phase 1 was closed by P1.7 (§14), which also settled whether the five near-identical artifact
+loaders warrant a shared helper: they do not (ADR-0009, closure amendment).
 
 ## 13. P1.6 — INC-004: a silent transformation regression (Class C)
 
@@ -337,3 +339,80 @@ validation. The golden schemas did not change.
 - **Local warehouse.** `fixtures/warehouse/seed.sql` gained three tables, so an existing
   `var/warehouse/inc001.duckdb` needs `uv run python scripts/seed_warehouse.py --force` before an
   `INC-004` CLI dry run.
+
+
+## 14. P1.7 — Cross-incident regression and Phase 1 closure
+
+A validation milestone: no source, test, fixture or behaviour changed. It re-ran the whole system
+at commit `6dee004` and audited each incident independently of the existing tests.
+
+### Regression acceptance (all four incidents, shipped dry-run scripts, real stack)
+
+| Incident | Class | Evidence (sources) | Claims | Confidence | Limitations |
+|---|---|---|---|---|---|
+| `INC-001` | silent data change | 3 (warehouse) | 3 | high | none stated |
+| `INC-002` | absence / freshness | 4 (Airflow, DQ, dbt, warehouse) | 4 | high | none stated |
+| `INC-003` | hard failure after a deployment (B) | 4 (deployments, git, warehouse) | 6 | high | stated |
+| `INC-004` | silent transformation regression (C) | 5 (dbt, deployments, git, warehouse) | 8 | medium | stated |
+
+For every incident the audit confirmed: the run `COMPLETED`; every evidence record belongs to its
+own run and verifies its digest; every claim cites evidence minted in that run, and every
+collected record is cited; a fabricated citation (final turn replaced, tool calls kept) ends the
+run `FAILED` with `analysis.rejected` and no `analysis.validated`; no incident's conclusion
+contains another's markers; a warehouse-only identity has every artifact call denied with no
+evidence recorded; each audit journal is contiguous, starts `run.started`, ends `run.ended`, and
+balances `tool.authorized` / `evidence.recorded` against the evidence; two runs are byte-identical
+(journal and result record); the result record round-trips; and the human and `--json` CLI both
+exit 0 with the persisted record unchanged (`INC-999` and a keyless live run exit 2).
+`INC-001`/`INC-002` evidence is pinned byte-identical to its pre-`INC-004` form; `INC-003`'s
+conclusion is unchanged although its deployment evidence now lists `INC-004`'s deployments.
+
+Gates, identical to the P1.6 baseline: 767 passed / 3 live tests skipped; 100% coverage (1,921
+statements, and 100% on `domain`, `evidence`, `authz`, `tools`); ruff, ruff format and strict mypy
+clean.
+
+### ADR-0009: the shared-loader question
+
+Decided: **keep the five loaders separate; extract nothing.** See the closure amendment in
+`docs/adr/0009-artifact-evidence-sources.md` for the rationale and the conditions that would
+reopen it.
+
+### Phase 1 acceptance checklist
+
+| Criterion | Status |
+|---|---|
+| **Exit (Engineering Contract §12):** the agent solves 3 distinct seeded incident classes with correct, cited root causes | **Met** - Class A `INC-002`, Class B `INC-003`, Class C `INC-004` (plus `INC-001` from Phase 0). *Under the Phase 0 definition: with the model scripted and the harness real - see "Carried forward".* |
+| "Solves" = `COMPLETED`, root cause matches the seeded cause, every citation resolves (§2) | Met, asserted per incident |
+| Fixtures plant facts only; no `root_cause` or conclusion encoded as data | Met - each incident fixture is tested to be symptoms-only; the root cause is derived from independently authored facts |
+| Evidence sources: warehouse, Airflow, dbt, DQ, git, deployments | Delivered (six tools, one shared `ARTIFACTS_READ`) |
+| Schema history | Decided at P1.4: no tool; `information_schema` via `query_warehouse` plus a commit's changed files |
+| I1 no claim without evidence | Held - citation validation unchanged; fabricated citations rejected for all four incidents |
+| I2 evidence immutable and attributable | Held - digests verified for every record |
+| I3 the model never touches a system directly | Held - every source is a `Tool` behind `ToolRegistry`/`ToolExecutor`; no model string becomes a path |
+| I4 read by default, write granted | Held - every Phase 1 tool is `mutating=False`; write attempts are rejected |
+| I5 every run is bounded | Held - budgets unchanged and enforced |
+| I6 reproducible offline | Held - fixtures plus an injected model; byte-identical runs; no network in dry runs |
+| I7 auditable | Held - contiguous journals reconstruct each run |
+| I8 failure is a first-class outcome | Held - `INCONCLUSIVE` and `FAILED` paths are exercised |
+| `Investigator`, `ToolExecutor`, `ToolRegistry`, `authz`, `EvidenceLedger` unmodified by Phase 1 | Held; the only domain change was two `EvidenceSource` members (P1.4) |
+| Quality gates | Met - see above |
+
+### Carried forward (not defects; none blocks closing Phase 1)
+
+- **Real-model performance is unmeasured.** The Phase 1 incident proofs script the model; they
+  prove the harness (tools, authorization, ledger, citation checking, audit), not how often a real
+  Claude reaches these root causes. That is the evaluation harness (P4); the live-API test remains
+  opt-in.
+- **No shared incident-timeline object.** The contract's "correlate on an incident timeline" is
+  met by each source's own event timestamps inside its evidence and the model's reasoning over
+  them (ADR-0009, "Cross-source correlation without changing `Evidence`"). Whether a dedicated
+  timeline structure is warranted is a question for Phase 2's context management, not a Phase 1
+  gap.
+- **`INC-001` and `INC-002` state no limitations.** Their scripted analyses carry none, so the CLI
+  shows no limitations section for them; `INC-003` and `INC-004` do. Left as is.
+- **Fixture bounds.** The git fixture is at its 12-commit bound; adding a commit needs a
+  deliberate change to that bound.
+- **Local warehouse.** `var/warehouse/inc001.duckdb` must be rebuilt with
+  `seed_warehouse.py --force` after the seed changes (P1.3, P1.4, P1.6).
+- `docs/PHASE_0_PLAN.md` was not edited by Phase 1; its unchecked boxes remain out of scope by an
+  earlier decision.
