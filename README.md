@@ -5,10 +5,14 @@ from authorized systems, correlates it on a shared incident timeline, and produc
 analysis in which **every claim resolves to a specific recorded piece of evidence**. Remediation
 is proposed, never executed without human approval, and verified afterwards.
 
-**Status:** Phase 0 in progress. P0.1 (foundation) through P0.7 (the CLI/runner operator surface)
-are complete and `hardened` — a real agent drives the full capability layer end to end, offline
-and deterministically by default, producing a schema-validated, citation-checked analysis that is
-persisted to disk. Nothing here is `production-ready`; see `docs/PHASE_0_PLAN.md`.
+**Status:** Phase 0 (P0.1–P0.7) is complete, and Phase 1 is in progress: P1.1 (Airflow), P1.2
+(dbt) and P1.3 (data quality, warehouse freshness, and the `INC-002` freshness incident) are
+complete, with the P1.3.1 operator-surface fix on top. P1.4 (git and deployment evidence)
+onward has not started. A real agent drives the full capability layer end to end — four
+read-only evidence sources (warehouse, Airflow, dbt, data quality) and two seeded incidents —
+offline and deterministically by default, producing a schema-validated, citation-checked
+analysis that is persisted to disk. Nothing here is `production-ready`; see
+`docs/PHASE_0_PLAN.md` and `docs/PHASE_1_PLAN.md`.
 
 ## Getting started
 
@@ -28,6 +32,20 @@ uv run causiq investigate INC-001 --dry-run
 This drives the *real* agent loop against the *real* tool-execution and authorization path and a
 real (auto-built on first use) DuckDB warehouse — only the model is a deterministic, scripted
 fake, so the whole thing is free, offline, and fast on a fresh clone, on Windows or Linux.
+
+Two incidents have a built-in dry-run script, each written for that incident alone:
+
+| Incident | Failure shape | Evidence sources the dry run uses |
+|---|---|---|
+| `INC-001` | silent data regression (`revenue_daily` drops 82%) | warehouse |
+| `INC-002` | freshness failure (`revenue_daily` not refreshed for 2026-09-05) | data quality, warehouse, dbt, Airflow |
+
+```bash
+uv run causiq investigate INC-002 --dry-run
+```
+
+The investigating agent holds read-only permissions only (`warehouse.read`, `artifacts.read`);
+no write permission is granted anywhere in the operator path.
 
 Expected output (the run id and paths vary per invocation):
 
@@ -58,8 +76,16 @@ is written, so it survives a crash mid-run — and `var/runs/<run_id>.json` — 
 Both paths are printed to stderr on every invocation. `var/` is git-ignored; nothing under it is
 committed.
 
-An unknown incident id, or a live invocation with no key, fails immediately with a clear message
-on stderr and exit code `2` — nothing is written, because no investigation ever started.
+An unknown incident id, a live invocation with no key, or a `--dry-run` for an incident that has no
+built-in script, fails immediately with a clear message on stderr and exit code `2` — nothing is
+written, because no investigation ever started. A dry run never borrows another incident's script
+or root cause.
+
+The local warehouse (`var/warehouse/inc001.duckdb`) is built on first use and then reused. If
+`fixtures/warehouse/seed.sql` changes after you built it (as it did in P1.3, which added
+`analytics.model_refresh_log`), rebuild it with
+`uv run python scripts/seed_warehouse.py --force`; otherwise an `INC-002` dry run cannot read the
+table it needs.
 
 ### Live investigation — requires `ANTHROPIC_API_KEY`
 
@@ -91,8 +117,8 @@ Then run the gate. It is offline and deterministic: **no API key, no network**.
 commands. Both use `uv run --no-sync`, because the working copy lives in a OneDrive-synced folder
 where uv's reinstall step intermittently hits a locked directory.
 
-Expected result: **439 passed, 3 deselected** (the deselected tests are the opt-in live suite),
-100% coverage, mypy and ruff clean.
+Expected result: **608 passed, 3 skipped** (the skipped tests are the opt-in live suite, which
+needs an API key; CI deselects them with `-m "not live"`), 100% coverage, mypy and ruff clean.
 
 ## Documents
 
@@ -100,8 +126,9 @@ Expected result: **439 passed, 3 deselected** (the deselected tests are the opt-
 |---|---|
 | [docs/ENGINEERING_CONTRACT.md](docs/ENGINEERING_CONTRACT.md) | The binding technical agreement: invariants, architecture, technology decisions, Claude usage contract, security model, testing contract, definition of done, and the 28-requirement traceability matrix |
 | [docs/PHASE_0_PLAN.md](docs/PHASE_0_PLAN.md) | The first vertical slice: the seeded incident, work breakdown, 19 acceptance criteria, and the explicit list of what is *not* being built yet |
-| [docs/architecture/](docs/architecture/) | Execution-flow and data-flow diagrams for the code as it exists today (P0.6/P0.7) |
-| [docs/adr/](docs/adr/) | Architecture Decision Records 0001–0008 |
+| [docs/PHASE_1_PLAN.md](docs/PHASE_1_PLAN.md) | The full-evidence-surface plan: the three seeded incident classes, evidence sources, the P1.1–P1.7 milestone sequence and what is delivered so far |
+| [docs/architecture/](docs/architecture/) | Execution-flow and data-flow diagrams for the code as it was at the end of P0.7 (the flow is unchanged; later evidence tools plug into the same registry) |
+| [docs/adr/](docs/adr/) | Architecture Decision Records 0001–0009 |
 
 ## Core invariants
 

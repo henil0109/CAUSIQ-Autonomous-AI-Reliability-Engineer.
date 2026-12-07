@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from causiq.authz import Permission
 from causiq.clock import FrozenClock
 from causiq.config import Settings
 from causiq.domain import InvestigationRun, RunState
@@ -19,7 +20,13 @@ from causiq.errors import ConfigurationError
 from causiq.ids import FixedIdGenerator
 from causiq.llm.anthropic_client import AnthropicModelClient
 from causiq.llm.fake_client import FakeModelClient
-from causiq.runner import build_model_client, build_registry, run_investigation
+from causiq.runner import (
+    _AGENT_PERMISSIONS,
+    _DRY_RUN_SCRIPTS,
+    build_model_client,
+    build_registry,
+    run_investigation,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +44,7 @@ def _settings(tmp_path: Path, **overrides: object) -> Settings:
 # Model client selection
 # --------------------------------------------------------------------------- #
 def test_dry_run_selects_the_fake_model_client(tmp_path: Path) -> None:
-    client = build_model_client(dry_run=True, settings=_settings(tmp_path))
+    client = build_model_client(dry_run=True, settings=_settings(tmp_path), incident_id="INC-001")
     assert isinstance(client, FakeModelClient)
 
 
@@ -46,14 +53,14 @@ def test_live_selects_the_anthropic_model_client(
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key-000000000000")
     settings = _settings(tmp_path)
-    client = build_model_client(dry_run=False, settings=settings)
+    client = build_model_client(dry_run=False, settings=settings, incident_id="INC-001")
     assert isinstance(client, AnthropicModelClient)
 
 
 def test_live_without_a_key_raises_configuration_error(tmp_path: Path) -> None:
     settings = _settings(tmp_path, anthropic_api_key=None)
     with pytest.raises(ConfigurationError, match="ANTHROPIC_API_KEY is not set"):
-        build_model_client(dry_run=False, settings=settings)
+        build_model_client(dry_run=False, settings=settings, incident_id="INC-001")
 
 
 # --------------------------------------------------------------------------- #
@@ -170,3 +177,69 @@ def test_budget_exceeded_run_still_persists_its_partial_evidence(
     assert persisted.state is RunState.BUDGET_EXCEEDED
     assert len(persisted.evidence) == 1
     assert persisted.evidence[0].verify()
+
+
+# --------------------------------------------------------------------------- #
+# P1.3.1 - the operator surface must never attribute one incident's RCA to another
+# --------------------------------------------------------------------------- #
+def test_every_incident_fixture_has_its_own_dry_run_script() -> None:
+    assert set(_DRY_RUN_SCRIPTS) == {"INC-001", "INC-002"}
+
+
+def test_dry_run_selects_a_fresh_script_per_call(tmp_path: Path) -> None:
+    """`FakeModelClient` consumes its script in place - two clients for the
+    same incident must not share one."""
+    settings = _settings(tmp_path)
+    first = build_model_client(dry_run=True, settings=settings, incident_id="INC-002")
+    second = build_model_client(dry_run=True, settings=settings, incident_id="INC-002")
+    assert isinstance(first, FakeModelClient)
+    assert isinstance(second, FakeModelClient)
+    assert first.remaining == second.remaining == 5
+
+
+def test_dry_run_for_an_incident_without_a_script_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="no deterministic dry-run script") as excinfo:
+        build_model_client(dry_run=True, settings=_settings(tmp_path), incident_id="INC-999")
+    assert "INC-999" in str(excinfo.value)
+    assert "INC-001, INC-002" in str(excinfo.value)
+
+
+def test_live_mode_ignores_the_dry_run_script_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key-000000000000")
+    client = build_model_client(dry_run=False, settings=_settings(tmp_path), incident_id="INC-999")
+    assert isinstance(client, AnthropicModelClient)
+
+
+def test_dry_run_without_a_script_never_touches_the_warehouse_or_writes_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fixture exists (INC-002) but its script is removed: the run must
+    fail closed before the registry, warehouse, audit or result files exist."""
+    monkeypatch.delitem(_DRY_RUN_SCRIPTS, "INC-002")
+    warehouse_path = tmp_path / "warehouse" / "inc002.duckdb"
+    settings = _settings(tmp_path)
+    with pytest.raises(ConfigurationError, match="no deterministic dry-run script"):
+        run_investigation("INC-002", dry_run=True, settings=settings, warehouse_path=warehouse_path)
+    assert not warehouse_path.exists()
+    assert not settings.audit_dir.exists()
+    assert not settings.runs_dir.exists()
+
+
+def test_agent_permissions_are_read_only_and_cover_every_registered_tool(
+    tmp_path: Path,
+) -> None:
+    expected = frozenset({Permission.WAREHOUSE_READ, Permission.ARTIFACTS_READ})
+    assert expected == set(_AGENT_PERMISSIONS)
+    assert Permission.WAREHOUSE_WRITE not in _AGENT_PERMISSIONS
+    registry = build_registry(warehouse_path=tmp_path / "warehouse" / "w.duckdb")
+    assert set(registry.names()) == {
+        "query_warehouse",
+        "query_airflow_runs",
+        "query_dbt_run_results",
+        "query_dq_check_results",
+    }
+    for tool in registry:
+        assert not tool.spec.mutating, tool.spec.name
+        assert tool.spec.permission in _AGENT_PERMISSIONS, tool.spec.name

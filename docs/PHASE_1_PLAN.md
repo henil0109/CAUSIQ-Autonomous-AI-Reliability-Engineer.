@@ -1,9 +1,9 @@
 # Causiq — Phase 1 Evidence Surface Plan
 
 **Phase:** P1 — Full Evidence Surface
-**Status:** Approved — P1.1, P1.2, and P1.3 complete; P1.4 onward not yet started
+**Status:** Approved — P1.1, P1.2, P1.3 and the P1.3.1 operator-surface fix complete; P1.4 onward not yet started
 **Depends on:** `ENGINEERING_CONTRACT.md` v1.0, `PHASE_0_PLAN.md` (Phase 0 complete, P0.1–P0.7)
-**Last updated:** 2026-09-24
+**Last updated:** 2026-12-07
 
 ---
 
@@ -109,6 +109,7 @@ name, not by a separate permission each.
 | **P1.1** | Airflow tool + artifact-fixture substrate + ADR-0009 | Proves the pattern generalizes past the warehouse |
 | **P1.2** | dbt `run_results.json` tool | Second source; still no full incident wired |
 | **P1.3** | DQ-results tool + `analytics.model_refresh_log` warehouse extension + `INC-002` + integration test (**this milestone, complete**) | First of the 3 required incident-class proofs (Class A) — **met** |
+| **P1.3.1** | Operator-surface fix: `ARTIFACTS_READ` for the runner identity, a per-incident dry-run script (`INC-001`, `INC-002`), and fail-closed for any incident without one (**complete**) | The CLI now investigates `INC-002` with all four sources instead of reporting `INC-001`'s root cause |
 | P1.4 | Git-log tool + deployment-records tool | Enables Class B |
 | P1.5 | `INC-003` fixtures + integration test; decide whether schema history needs a new tool or reuses `query_warehouse` | Second proof (Class B) |
 | P1.6 | `INC-004` fixtures + integration test, reusing P1.2/P1.4 tools | Third proof (Class C) — P1 exit criterion met |
@@ -229,3 +230,25 @@ P1.2 (`DbtRunResultsTool`) followed this same pattern and is also complete. P1.3
 required incident-class proofs — `Investigator`, `ToolExecutor`, `ToolRegistry`, `authz`,
 `EvidenceLedger`, and `evidence/ledger.py` all remained unmodified through all three milestones.
 P1.4 planning begins next.
+
+## 11. P1.3.1 — Operator Surface Reliability
+
+P1.3 proved `INC-002` through the library layer, but the `causiq` operator path had three defects
+in `runner.py`, found in the 2026-12-07 audit: the runner identity held `WAREHOUSE_READ` only (so
+the Airflow, dbt and data-quality tools were denied), the single dry-run script was written for
+`INC-001`, and nothing checked that a script matched its incident - so
+`causiq investigate INC-002 --dry-run` reported `completed` with `INC-001`'s root cause.
+
+Delivered, in `runner.py` only (`Investigator`, `ToolExecutor`, `authz`, `EvidenceLedger`, the
+domain models and the fixtures are unchanged):
+
+- `_AGENT_PERMISSIONS = {WAREHOUSE_READ, ARTIFACTS_READ}` - read-only; no write permission.
+- `_DRY_RUN_SCRIPTS`, an incident-id -> script-factory table with scripts for `INC-001` and
+  `INC-002`. The `INC-002` script uses all four sources and cites the evidence ids the ledger
+  minted, read back from the conversation.
+- `build_model_client(..., incident_id=...)` is required and raises `ConfigurationError` (CLI exit
+  code `2`) for a dry run with no script, before any registry, warehouse or artifact is touched.
+  There is no default script.
+
+Tests: `tests/integration/test_runner_dry_run_incidents.py` (the shipped scripts through the real
+runner), plus additions to `tests/unit/test_runner.py` and `tests/unit/test_cli.py`.

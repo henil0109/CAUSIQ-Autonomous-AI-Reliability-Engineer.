@@ -23,7 +23,8 @@ mirroring `RunState` one-for-one:
   artifacts were still written; this code only says "no root cause was
   confirmed," which is a meaningfully different condition from...
 * ``2`` - a usage or configuration error before any investigation could start
-  (an unknown incident id, or a live invocation with no `ANTHROPIC_API_KEY`).
+  (an unknown incident id, a live invocation with no `ANTHROPIC_API_KEY`, or a
+  `--dry-run` for an incident with no deterministic script).
   No run artifacts exist for this case, because no run was ever attempted.
 
 `print()` is not used for output (Engineering Contract T20 lint rule; see
@@ -49,7 +50,7 @@ _EXIT_USAGE_ERROR = 2
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="causiq",
-        description="Causiq - Autonomous AI Reliability Engineer (Phase 0)",
+        description="Causiq - Autonomous AI Reliability Engineer",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -66,7 +67,9 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Use a scripted, deterministic fake model instead of the real "
-            "Anthropic API - no network access, no ANTHROPIC_API_KEY required."
+            "Anthropic API - no network access, no ANTHROPIC_API_KEY required. "
+            "Only incidents with a built-in script are supported (INC-001, INC-002); "
+            "any other incident exits with an error."
         ),
     )
     investigate.add_argument(

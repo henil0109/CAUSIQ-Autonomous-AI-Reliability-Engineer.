@@ -44,7 +44,7 @@ something P0.7 needs to solve.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +62,7 @@ from causiq.domain import (
     Incident,
     InvestigationRun,
 )
+from causiq.errors import ConfigurationError
 from causiq.evidence_substrate import (
     DEFAULT_WAREHOUSE_PATH,
     build_warehouse_db,
@@ -88,6 +89,14 @@ from causiq.tools.warehouse import QueryWarehouseTool
 #: multi-identity operator surface is out of scope until there is more than
 #: one tool or one caller to distinguish (P1+).
 _AGENT_ID = "agent_investigator_0"
+
+#: The complete permission set of that identity: read-only access to the
+#: warehouse and to every artifact-evidence source (Airflow, dbt, data
+#: quality). `WAREHOUSE_WRITE` is deliberately absent - no registered tool is
+#: mutating, and a write grant needs both an identity grant and human approval
+#: (invariant I4). P1.1 added the artifact tools but this grant was not widened
+#: with them, so the CLI's agent was denied every one of them (P1.3.1).
+_AGENT_PERMISSIONS = frozenset({Permission.WAREHOUSE_READ, Permission.ARTIFACTS_READ})
 
 
 class _PreGeneratedIdGenerator:
@@ -138,7 +147,7 @@ def _evidence_ids_in(history: tuple[ConversationMessage, ...]) -> list[EvidenceI
     return ids
 
 
-def _dry_run_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
+def _inc001_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
     """The scripted dry-run's conclusion, built from whichever evidence ids
     the earlier scripted tool calls actually produced - never a hardcoded
     `ev_001` (Engineering Contract, P0.6 9)."""
@@ -173,18 +182,17 @@ def _dry_run_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
     )
 
 
-def _dry_run_script() -> list[ScriptEntry]:
+def _inc001_script() -> list[ScriptEntry]:
     """A deterministic, offline script that drives the *real* INC-001 stack -
     real DuckDB, real `ToolExecutor`/AuthZ, real citation validation - with
     only the model faked. Mirrors the queries a Phase 1 human investigator
     would run first; see `tests/integration/test_inc001_agent_investigation.py`
     for the same pattern under test.
 
-    Deliberately INC-001-shaped rather than incident-generic: Phase 0 has
-    exactly one incident fixture, and building a general-purpose demo script
-    for incidents that do not exist yet is exactly the kind of speculative
-    generality the Engineering Contract's dependency/scope policy warns
-    against. A second incident (P1) would need its own script.
+    Deliberately INC-001-shaped rather than incident-generic: every incident
+    has its own script, selected by id in `_DRY_RUN_SCRIPTS`. A script is
+    never reused for a different incident - that would report one incident's
+    root cause against another's evidence.
     """
     return [
         ModelTurn(
@@ -229,15 +237,147 @@ def _dry_run_script() -> list[ScriptEntry]:
                 ),
             )
         ),
-        _dry_run_final_turn,
+        _inc001_final_turn,
     ]
 
 
-def build_model_client(*, dry_run: bool, settings: Settings) -> ModelClient:
+def _inc002_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
+    """INC-002's scripted conclusion, citing the four evidence ids the earlier
+    scripted tool calls actually produced - read back from the conversation,
+    never hardcoded (Engineering Contract, P0.6 9)."""
+    ids = _evidence_ids_in(history)
+    return ModelTurn(
+        analysis=Analysis(
+            outcome=AnalysisOutcome.COMPLETED,
+            summary=(
+                "analytics.revenue_daily was not refreshed for 2026-09-05 because the "
+                "upstream Airflow load task failed, which caused the dependent dbt "
+                "model run to error - caught the next check cycle by the "
+                "revenue_daily_freshness data-quality check."
+            ),
+            root_cause=(
+                "The daily_revenue_pipeline DAG's load_orders task failed on "
+                "2026-09-05, running far past its normal duration before failing. The "
+                "dependent dbt model daily_revenue_pipeline, scheduled independently, "
+                "errored quickly the same morning. As a result no successful refresh "
+                "was recorded for that date, and the revenue_daily_freshness check "
+                "failed once its measured staleness exceeded the threshold."
+            ),
+            claims=tuple(
+                Claim(statement=statement, citations=(evidence_id,))
+                for statement, evidence_id in zip(
+                    (
+                        "The revenue_daily_freshness check failed on 2026-09-05 with "
+                        "measured staleness far exceeding its threshold.",
+                        "analytics.model_refresh_log has no successful refresh recorded "
+                        "for daily_revenue_pipeline on 2026-09-05.",
+                        "The dbt daily_revenue_pipeline model run on 2026-09-05 errored "
+                        "after only 2 seconds, far short of its normal runtime.",
+                        "The Airflow load_orders task for daily_revenue_pipeline failed "
+                        "on 2026-09-05 after running roughly 4x longer than normal.",
+                    ),
+                    ids,
+                    strict=True,
+                )
+            ),
+            confidence=Confidence.HIGH,
+        )
+    )
+
+
+def _inc002_script() -> list[ScriptEntry]:
+    """A deterministic, offline script for INC-002 (a freshness failure) that
+    drives the real stack through all four independent evidence sources, in
+    the order a human investigator would: the data-quality check that raised
+    the incident, the warehouse's own refresh log, the dbt run, and the
+    upstream Airflow DAG. Same pattern, under test, as
+    `tests/integration/test_inc002_agent_investigation.py`."""
+    return [
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_1",
+                    tool_name="query_dq_check_results",
+                    arguments={
+                        "check_name": "revenue_daily_freshness",
+                        "reason": "The incident was detected via this check - see its history.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_2",
+                    tool_name="query_warehouse",
+                    arguments={
+                        "sql": (
+                            "SELECT * FROM analytics.model_refresh_log "
+                            "WHERE model_name = 'daily_revenue_pipeline' "
+                            "ORDER BY order_date"
+                        ),
+                        "reason": "Confirm whether the table actually missed a refresh.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_3",
+                    tool_name="query_dbt_run_results",
+                    arguments={
+                        "unique_id": "model.revenue_analytics.daily_revenue_pipeline",
+                        "reason": "Check whether the transformation itself failed.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_4",
+                    tool_name="query_airflow_runs",
+                    arguments={
+                        "dag_id": "daily_revenue_pipeline",
+                        "reason": "Check whether an upstream task failed that day.",
+                    },
+                ),
+            )
+        ),
+        _inc002_final_turn,
+    ]
+
+
+#: Incident id (the bare fixture id, e.g. `INC-001`) -> a factory for that
+#: incident's deterministic dry-run script. A factory, not a shared list,
+#: because `FakeModelClient` consumes its script in place. An incident absent
+#: from this table has no dry-run support and fails closed
+#: (`build_model_client`) - there is intentionally no default entry.
+_DRY_RUN_SCRIPTS: dict[str, Callable[[], list[ScriptEntry]]] = {
+    "INC-001": _inc001_script,
+    "INC-002": _inc002_script,
+}
+
+
+def build_model_client(*, dry_run: bool, settings: Settings, incident_id: str) -> ModelClient:
     """The one place `--dry-run` and live mode diverge. Everything else - the
-    registry, the identity, the budget, the audit sink - is identical."""
+    registry, the identity, the budget, the audit sink - is identical.
+
+    A dry run needs a script written for *this* incident. An incident without
+    one raises `ConfigurationError` rather than borrowing another incident's
+    script: a COMPLETED run reporting an unrelated root cause is exactly the
+    unsupported claim this system exists to prevent. Live mode is
+    incident-agnostic and ignores `incident_id`.
+    """
     if dry_run:
-        return FakeModelClient(_dry_run_script())
+        script_factory = _DRY_RUN_SCRIPTS.get(incident_id)
+        if script_factory is None:
+            raise ConfigurationError(
+                f"no deterministic dry-run script for incident {incident_id!r}",
+                supported=", ".join(sorted(_DRY_RUN_SCRIPTS)),
+            )
+        return FakeModelClient(script_factory())
     return AnthropicModelClient.from_settings(settings)
 
 
@@ -287,7 +427,8 @@ def run_investigation(
 
     Raises `FileNotFoundError` for an unknown incident and
     `causiq.errors.ConfigurationError` for a live invocation with no
-    `ANTHROPIC_API_KEY` - both before any tool registry or warehouse file is
+    `ANTHROPIC_API_KEY`, or a `--dry-run` for an incident that has no
+    deterministic script - all before any tool registry or warehouse file is
     touched, so a misconfigured invocation fails before doing any work.
 
     `id_generator`/`clock`/`warehouse_path` are test seams only (so a test
@@ -299,7 +440,7 @@ def run_investigation(
     """
     settings = settings if settings is not None else load_settings()
     incident = _load_incident(incident_id)
-    model = build_model_client(dry_run=dry_run, settings=settings)
+    model = build_model_client(dry_run=dry_run, settings=settings, incident_id=incident_id)
     registry = (
         build_registry(warehouse_path=warehouse_path)
         if warehouse_path is not None
@@ -308,7 +449,7 @@ def run_investigation(
     identity = AgentIdentity(
         agent_id=_AGENT_ID,
         role=AgentRole.INVESTIGATOR,
-        permissions=frozenset({Permission.WAREHOUSE_READ}),
+        permissions=_AGENT_PERMISSIONS,
     )
 
     run_id_source = id_generator if id_generator is not None else Uuid4IdGenerator()

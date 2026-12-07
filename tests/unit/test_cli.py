@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from causiq import runner
 from causiq.cli import _EXIT_COMPLETED, _EXIT_USAGE_ERROR, _print_human_summary, main
 from causiq.domain import (
     Analysis,
@@ -27,6 +28,7 @@ from causiq.domain import (
     RunState,
 )
 from causiq.ids import IncidentId, RunId
+from causiq.runner import _DRY_RUN_SCRIPTS, build_registry
 from tests.conftest import T0
 
 pytestmark = pytest.mark.unit
@@ -80,6 +82,48 @@ def test_json_output_matches_the_persisted_result_file(
     assert len(result_files) == 1
     disk_payload = json.loads(result_files[0].read_text(encoding="utf-8"))
     assert stdout_payload == disk_payload
+
+
+def test_inc002_dry_run_reports_inc002s_own_root_cause(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_db_path: Path,
+) -> None:
+    """The P1.3.1 regression: this used to print INC-001's revenue-status
+    root cause against INC-002 with warehouse-only evidence.
+
+    Runs against a freshly built warehouse rather than the developer's shared
+    `var/warehouse` file: `build_registry` only builds that file when absent,
+    so one built before P1.3 would lack `analytics.model_refresh_log`. The CLI
+    path is otherwise real - only the warehouse location is substituted."""
+    monkeypatch.setattr(
+        runner, "build_registry", lambda: build_registry(warehouse_path=warehouse_db_path)
+    )
+    exit_code = main(["investigate", "INC-002", "--dry-run"])
+
+    assert exit_code == _EXIT_COMPLETED
+    out = capsys.readouterr()
+    assert "incident:  inc_INC-002" in out.out
+    assert "state:     completed" in out.out
+    assert "evidence:  4 record(s)" in out.out
+    assert "load_orders" in out.out
+    assert "PENDING_CAPTURE" not in out.out
+
+
+def test_dry_run_for_an_incident_without_a_script_is_a_clean_usage_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delitem(_DRY_RUN_SCRIPTS, "INC-002")
+    exit_code = main(["investigate", "INC-002", "--dry-run"])
+
+    assert exit_code == _EXIT_USAGE_ERROR
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert "no deterministic dry-run script" in out.err
+    assert "INC-002" in out.err
+    # No run was attempted, so no artifacts exist.
+    assert not (tmp_path / "audit").exists()
+    assert not (tmp_path / "runs").exists()
 
 
 def test_unknown_incident_is_a_clean_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
