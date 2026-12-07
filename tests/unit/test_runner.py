@@ -188,7 +188,7 @@ def test_every_incident_fixture_has_its_own_dry_run_script() -> None:
     fixture without a script fails here (the P1.3.1 bug class), and a script
     for a fixture that no longer exists fails here too."""
     fixture_ids = {path.stem for path in DEFAULT_INCIDENT_DIR.glob("*.json")}
-    assert fixture_ids >= {"INC-001", "INC-002", "INC-003"}
+    assert fixture_ids >= {"INC-001", "INC-002", "INC-003", "INC-004"}
     assert fixture_ids == set(_DRY_RUN_SCRIPTS)
 
 
@@ -207,7 +207,7 @@ def test_dry_run_for_an_incident_without_a_script_fails_closed(tmp_path: Path) -
     with pytest.raises(ConfigurationError, match="no deterministic dry-run script") as excinfo:
         build_model_client(dry_run=True, settings=_settings(tmp_path), incident_id="INC-999")
     assert "INC-999" in str(excinfo.value)
-    assert "INC-001, INC-002, INC-003" in str(excinfo.value)
+    assert "INC-001, INC-002, INC-003, INC-004" in str(excinfo.value)
 
 
 def test_live_mode_ignores_the_dry_run_script_table(

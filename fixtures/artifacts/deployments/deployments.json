@@ -83,6 +83,42 @@
       "finished_at": "2026-09-10T14:04:00+00:00",
       "status": "failed",
       "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_am_20260901",
+      "service": "analytics-models",
+      "repository": "analytics-models",
+      "environment": "production",
+      "version": "v2.14.0",
+      "commit_sha": "a83c05e7d19f42b6c0e8a1d5f7b3924e6c0a58d1",
+      "started_at": "2026-09-01T11:20:00+00:00",
+      "finished_at": "2026-09-01T11:24:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_ba_20260903",
+      "service": "billing-api",
+      "repository": "billing-api",
+      "environment": "production",
+      "version": "v5.6.1",
+      "commit_sha": "e52b8a60c4d17f39a0e6b2d8c1f45a73e9b0d6c2",
+      "started_at": "2026-09-03T08:10:00+00:00",
+      "finished_at": "2026-09-03T08:14:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
+    },
+    {
+      "deployment_id": "dep_am_20260903",
+      "service": "analytics-models",
+      "repository": "analytics-models",
+      "environment": "production",
+      "version": "v2.15.0",
+      "commit_sha": "4b9e27c0a1d85f36e7b2c90d4a1f68e3b5c7a920",
+      "started_at": "2026-09-03T10:41:00+00:00",
+      "finished_at": "2026-09-03T10:46:00+00:00",
+      "status": "succeeded",
+      "rollback_of": null
     }
   ]
 }

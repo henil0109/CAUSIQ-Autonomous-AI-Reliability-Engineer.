@@ -68,7 +68,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Use a scripted, deterministic fake model instead of the real "
             "Anthropic API - no network access, no ANTHROPIC_API_KEY required. "
-            "Only incidents with a built-in script are supported (INC-001, INC-002, INC-003); "
+            "Only incidents with a built-in script are supported "
+            "(INC-001, INC-002, INC-003, INC-004); "
             "any other incident exits with an error."
         ),
     )
@@ -92,6 +93,8 @@ def _print_human_summary(run: InvestigationRun) -> None:
         if run.analysis.root_cause:
             lines.append(f"root cause: {run.analysis.root_cause}")
         lines.append(f"summary:   {run.analysis.summary}")
+        if run.analysis.limitations and run.analysis.limitations.strip():
+            lines.append(f"limitations: {run.analysis.limitations.strip()}")
     if run.failure_reason:
         lines.append(f"failure:   {run.failure_reason}")
     sys.stdout.write("\n".join(lines) + "\n")

@@ -178,3 +178,100 @@ FROM (
     SELECT TIMESTAMP '2026-09-10 12:00:00' + INTERVAL (i * 10) MINUTE AS attempted_at
     FROM range(25) AS attempts(i)
 );
+
+-- --------------------------------------------------------------------------
+-- raw.invoices, raw.invoice_tax_lines and analytics.invoice_summary_daily -
+-- P1.6 (INC-004): a billing source table, its one-to-many child table, and a
+-- daily summary built from them. Fully additive - nothing above is touched.
+--
+-- Independently authored warehouse-side observations, planted by hand like
+-- raw.orders above: they are not computed from, generated from, or kept in
+-- sync with the Git, deployment or dbt fixtures, and they carry no root cause.
+--
+-- The facts planted here:
+--   * raw.invoices holds 9 business dates (2026-08-29 .. 2026-09-06), 20
+--     invoices a day, with stable volume and stable amounts.
+--   * raw.invoice_tax_lines holds one tax line per invoice, plus a second line
+--     for every invoice whose index within its day is a multiple of 3 (7 of 20
+--     invoices a day, on EVERY day - the raw layer never changes shape).
+--   * analytics.invoice_summary_daily holds one row per business date and
+--     records when that row was materialized (loaded_at). The partition for
+--     business date D is materialized at 03:01 UTC on D+1: the model's daily
+--     03:00 run (dbt run time) is followed one minute later by the write, the
+--     same convention analytics.model_refresh_log uses above.
+--   * Partitions for 2026-08-29 .. 2026-09-02 (materialized 08-30 .. 09-03)
+--     are the plain aggregate of raw.invoices. Partitions for 2026-09-03 ..
+--     2026-09-06 (materialized 09-04 .. 09-07) are computed by an aggregate
+--     that also joins raw.invoice_tax_lines - the figures below are the real
+--     result of running it, not typed in.
+-- --------------------------------------------------------------------------
+CREATE TABLE raw.invoices (
+    invoice_id BIGINT PRIMARY KEY,
+    invoice_date DATE NOT NULL,
+    amount_usd DECIMAL(10, 2) NOT NULL
+);
+
+INSERT INTO raw.invoices
+SELECT
+    70000 + d * 100 + i                                               AS invoice_id,
+    DATE '2026-08-29' + INTERVAL (d) DAY                              AS invoice_date,
+    CAST(40.00 + (i % 10) * 7.25 + (d % 3) * 2.50 AS DECIMAL(10, 2))  AS amount_usd
+FROM range(9) AS days(d), range(20) AS invoices_per_day(i);
+
+CREATE TABLE raw.invoice_tax_lines (
+    line_id BIGINT PRIMARY KEY,
+    invoice_id BIGINT NOT NULL,
+    jurisdiction VARCHAR NOT NULL,
+    rate_pct DECIMAL(5, 2) NOT NULL
+);
+
+INSERT INTO raw.invoice_tax_lines
+SELECT
+    (70000 + d * 100 + i) * 10 + 1 AS line_id,
+    70000 + d * 100 + i            AS invoice_id,
+    'STATE'                        AS jurisdiction,
+    CAST(6.00 AS DECIMAL(5, 2))    AS rate_pct
+FROM range(9) AS days(d), range(20) AS invoices_per_day(i)
+UNION ALL
+SELECT
+    (70000 + d * 100 + i) * 10 + 2,
+    70000 + d * 100 + i,
+    'COUNTY',
+    CAST(1.50 AS DECIMAL(5, 2))
+FROM range(9) AS days(d), range(20) AS invoices_per_day(i)
+WHERE i % 3 = 0;
+
+CREATE TABLE analytics.invoice_summary_daily (
+    invoice_date DATE PRIMARY KEY,
+    invoice_count BIGINT NOT NULL,
+    total_billed_usd DECIMAL(12, 2) NOT NULL,
+    loaded_at TIMESTAMP NOT NULL
+);
+
+-- Business dates 2026-08-29 .. 2026-09-02: the plain aggregate.
+INSERT INTO analytics.invoice_summary_daily
+SELECT
+    invoice_date,
+    count(*)        AS invoice_count,
+    sum(amount_usd) AS total_billed_usd,
+    CAST(invoice_date AS TIMESTAMP) + INTERVAL 1 DAY + INTERVAL 3 HOUR + INTERVAL 1 MINUTE
+                    AS loaded_at
+FROM raw.invoices
+WHERE invoice_date <= DATE '2026-09-02'
+GROUP BY invoice_date
+ORDER BY invoice_date;
+
+-- Business dates 2026-09-03 .. 2026-09-06: the aggregate that also joins the
+-- tax lines.
+INSERT INTO analytics.invoice_summary_daily
+SELECT
+    i.invoice_date,
+    count(*)          AS invoice_count,
+    sum(i.amount_usd) AS total_billed_usd,
+    CAST(i.invoice_date AS TIMESTAMP) + INTERVAL 1 DAY + INTERVAL 3 HOUR + INTERVAL 1 MINUTE
+                      AS loaded_at
+FROM raw.invoices AS i
+LEFT JOIN raw.invoice_tax_lines AS t ON t.invoice_id = i.invoice_id
+WHERE i.invoice_date >= DATE '2026-09-03'
+GROUP BY i.invoice_date
+ORDER BY i.invoice_date;

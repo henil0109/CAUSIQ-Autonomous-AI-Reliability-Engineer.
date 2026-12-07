@@ -23,11 +23,12 @@ from causiq.domain import (
     Analysis,
     AnalysisOutcome,
     Budget,
+    Claim,
     Confidence,
     InvestigationRun,
     RunState,
 )
-from causiq.ids import IncidentId, RunId
+from causiq.ids import EvidenceId, IncidentId, RunId
 from causiq.runner import _DRY_RUN_SCRIPTS, build_registry
 from tests.conftest import T0
 
@@ -130,6 +131,29 @@ def test_inc003_dry_run_reports_inc003s_own_root_cause_and_limitations(
     assert "carrier_code" in out.out
     assert "PENDING_CAPTURE" not in out.out
     assert "load_orders" not in out.out
+
+
+def test_inc004_dry_run_reports_inc004s_own_root_cause_and_limitations(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_db_path: Path,
+) -> None:
+    """Runs against a freshly built warehouse for the same reason the INC-002
+    and INC-003 tests do: a `var/warehouse` file built before P1.6 lacks
+    INC-004's tables."""
+    monkeypatch.setattr(
+        runner, "build_registry", lambda: build_registry(warehouse_path=warehouse_db_path)
+    )
+    exit_code = main(["investigate", "INC-004", "--dry-run"])
+
+    assert exit_code == _EXIT_COMPLETED
+    out = capsys.readouterr()
+    assert "incident:  inc_INC-004" in out.out
+    assert "state:     completed" in out.out
+    assert "evidence:  5 record(s)" in out.out
+    assert "invoice_summary_daily" in out.out
+    assert "carrier_code" not in out.out
+    assert "PENDING_CAPTURE" not in out.out
 
 
 def test_dry_run_for_an_incident_without_a_script_is_a_clean_usage_error(
@@ -236,6 +260,88 @@ def test_human_summary_covers_an_inconclusive_analysis_with_no_root_cause() -> N
     assert "outcome:   inconclusive" in out
     assert "root cause:" not in out
     assert "summary:   not enough signal" in out
+
+
+def _completed_run(limitations: str | None) -> InvestigationRun:
+    return InvestigationRun(
+        run_id=RunId("run_test"),
+        incident_id=IncidentId("inc_TEST"),
+        agent_id="agent_investigator_0",
+        state=RunState.COMPLETED,
+        budget=Budget(max_turns=1, max_tool_calls=1, max_total_tokens=1000, deadline_seconds=1),
+        started_at=T0,
+        ended_at=T0,
+        analysis=Analysis(
+            outcome=AnalysisOutcome.COMPLETED,
+            summary="the summary",
+            root_cause="the cause",
+            claims=(Claim(statement="a claim", citations=(EvidenceId("ev_1"),)),),
+            confidence=Confidence.MEDIUM,
+            limitations=limitations,
+        ),
+    )
+
+
+def test_human_summary_shows_limitations_after_the_summary() -> None:
+    with contextlib.redirect_stdout(io.StringIO()) as buffer:
+        _print_human_summary(_completed_run("  the exact change is not available  "))
+    lines = buffer.getvalue().splitlines()
+    assert lines[-3:] == [
+        "root cause: the cause",
+        "summary:   the summary",
+        "limitations: the exact change is not available",
+    ]
+
+
+@pytest.mark.parametrize("limitations", [None, "", "   "])
+def test_human_summary_omits_the_limitations_section_when_there_are_none(
+    limitations: str | None,
+) -> None:
+    with contextlib.redirect_stdout(io.StringIO()) as buffer:
+        _print_human_summary(_completed_run(limitations))
+    out = buffer.getvalue()
+    assert "limitations" not in out
+    assert out.splitlines()[-1] == "summary:   the summary"
+
+
+@pytest.mark.parametrize("incident_id", ["INC-001", "INC-002", "INC-003", "INC-004"])
+def test_cli_limitations_are_exactly_those_in_the_result_record(
+    incident_id: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_db_path: Path,
+) -> None:
+    """The text view reuses the analysis's own limitations: whatever the
+    `--json` record holds is what the ordinary output shows - nothing is
+    regenerated, and an incident with none shows no section."""
+    monkeypatch.setattr(
+        runner, "build_registry", lambda: build_registry(warehouse_path=warehouse_db_path)
+    )
+    assert main(["investigate", incident_id, "--dry-run", "--json"]) == _EXIT_COMPLETED
+    record = json.loads(capsys.readouterr().out)
+    expected = record["analysis"]["limitations"]
+
+    assert main(["investigate", incident_id, "--dry-run"]) == _EXIT_COMPLETED
+    out = capsys.readouterr().out
+    assert "root cause:" in out and "summary:" in out
+    if expected:
+        assert f"limitations: {expected.strip()}" in out
+    else:
+        assert "limitations" not in out
+
+
+def test_inc004_limitations_are_visible_in_ordinary_output(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_db_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        runner, "build_registry", lambda: build_registry(warehouse_path=warehouse_db_path)
+    )
+    assert main(["investigate", "INC-004", "--dry-run"]) == _EXIT_COMPLETED
+    out = capsys.readouterr().out
+    assert "limitations: The exact SQL change is not directly available" in out
+    assert out.index("root cause:") < out.index("summary:") < out.index("limitations:")
 
 
 def test_argument_parsing_requires_a_command() -> None:

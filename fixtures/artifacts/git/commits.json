@@ -89,6 +89,73 @@
           ]
         }
       ]
+    },
+    {
+      "repository": "analytics-models",
+      "commits": [
+        {
+          "sha": "d6a1f93c07e84b25a9c0e1d7f3b82a46c5e09d18",
+          "parent_sha": "4b9e27c0a1d85f36e7b2c90d4a1f68e3b5c7a920",
+          "author": "mina.sato",
+          "committed_at": "2026-09-04T15:20:00+00:00",
+          "subject": "docs: describe invoice_summary_daily columns",
+          "branch": "main",
+          "files": [
+            { "path": "docs/models.md", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "4b9e27c0a1d85f36e7b2c90d4a1f68e3b5c7a920",
+          "parent_sha": "a83c05e7d19f42b6c0e8a1d5f7b3924e6c0a58d1",
+          "author": "alex.rivera",
+          "committed_at": "2026-09-02T16:40:00+00:00",
+          "subject": "Add tax jurisdiction breakdown to invoice summary",
+          "branch": "main",
+          "files": [
+            { "path": "models/invoice_summary_daily.sql", "change_type": "modified" },
+            { "path": "models/schema.yml", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "a83c05e7d19f42b6c0e8a1d5f7b3924e6c0a58d1",
+          "parent_sha": "71e0d4b8c2a95f13d6e7b0a4c8f21d935e6a0b47",
+          "author": "jordan.lee",
+          "committed_at": "2026-08-31T13:15:00+00:00",
+          "subject": "Refactor date-spine macro",
+          "branch": "main",
+          "files": [
+            { "path": "macros/date_spine.sql", "change_type": "modified" }
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "billing-api",
+      "commits": [
+        {
+          "sha": "e52b8a60c4d17f39a0e6b2d8c1f45a73e9b0d6c2",
+          "parent_sha": "0c7f3a91d5e82b64f1a9c03e7d5b28a4f6e1c093",
+          "author": "alex.rivera",
+          "committed_at": "2026-09-02T17:05:00+00:00",
+          "subject": "Add idempotency key to invoice creation",
+          "branch": "main",
+          "files": [
+            { "path": "src/billing_api/invoices.py", "change_type": "modified" },
+            { "path": "tests/test_invoices.py", "change_type": "modified" }
+          ]
+        },
+        {
+          "sha": "0c7f3a91d5e82b64f1a9c03e7d5b28a4f6e1c093",
+          "parent_sha": "9d4a6e12b7c05f83a1e9d2c40b6f75e8a3d1c097",
+          "author": "jordan.lee",
+          "committed_at": "2026-08-26T10:45:00+00:00",
+          "subject": "Fix invoice PDF rounding",
+          "branch": "main",
+          "files": [
+            { "path": "src/billing_api/pdf.py", "change_type": "modified" }
+          ]
+        }
+      ]
     }
   ]
 }

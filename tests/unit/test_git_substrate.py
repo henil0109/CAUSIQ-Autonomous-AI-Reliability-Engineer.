@@ -197,4 +197,9 @@ def test_index_returns_none_for_an_unknown_repository_rather_than_raising() -> N
 
 
 def test_index_reports_every_repository_name() -> None:
-    assert GitRepositoryIndex.load().repository_names() == {"shipment-writer", "checkout-web"}
+    assert GitRepositoryIndex.load().repository_names() == {
+        "shipment-writer",
+        "checkout-web",
+        "analytics-models",
+        "billing-api",
+    }

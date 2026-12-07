@@ -1,0 +1,9 @@
+{
+  "incident_id": "inc_INC-004",
+  "title": "invoice_summary_daily total_billed_usd exceeds the raw invoice totals since 2026-09-03",
+  "description": "A reconciliation of analytics.invoice_summary_daily against raw.invoices shows total_billed_usd higher than the sum of the raw invoice amounts for the same business date, beginning with 2026-09-03; earlier dates reconcile exactly. The model's scheduled dbt runs report success and the number of invoices created upstream per day is unchanged.",
+  "severity": "high",
+  "detected_at": "2026-09-07T07:00:00+00:00",
+  "detected_by": "reconciliation_monitor",
+  "affected_assets": ["analytics.invoice_summary_daily", "raw.invoices"]
+}

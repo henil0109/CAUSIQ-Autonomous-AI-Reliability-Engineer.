@@ -503,6 +503,212 @@ def _inc003_script() -> list[ScriptEntry]:
     ]
 
 
+def _inc004_final_turn(history: tuple[ConversationMessage, ...]) -> ModelTurn:
+    """INC-004's scripted conclusion, citing the five evidence ids the earlier
+    scripted tool calls actually produced - read back from the conversation,
+    never hardcoded (Engineering Contract, P0.6 9).
+
+    Ids, in call order: [0] summary vs raw by business date, [1] the raw layer
+    and its tax-line multiplicity, [2] the model's dbt runs, [3] the production
+    deployments, [4] the analytics-models commits. The analysis keeps four
+    distinctions apart: a successful run is not a correct result; a business
+    date is not the time its row was materialized; a fan-out pattern shown by
+    the warehouse is not the SQL that produced it; and a changed file is not
+    proof of what changed in it. Git carries no diff, so `limitations` says
+    the exact SQL change is not available and confidence is MEDIUM."""
+    ids = _evidence_ids_in(history)
+    claims = (
+        (
+            "analytics.invoice_summary_daily matches the raw invoice totals exactly for "
+            "business dates 2026-08-29 to 2026-09-02, and overstates them for "
+            "2026-09-03 to 2026-09-06 (by 554.25, 519.25, 536.75 and 554.25 USD); "
+            "its invoice_count is 27 against 20 raw invoices on each of those days.",
+            (ids[0],),
+        ),
+        (
+            "The first incorrect partition is business date 2026-09-03, whose row has "
+            "loaded_at 2026-09-04 03:01 - the business date is not the time it was "
+            "materialized. The last correct partition (2026-09-02) was loaded at "
+            "2026-09-03 03:01.",
+            (ids[0],),
+        ),
+        (
+            "The raw layer did not change: raw.invoices has 20 invoices on every date "
+            "with no break in totals, and 7 of 20 invoices carry two tax lines on "
+            "every date, including the dates that reconcile correctly.",
+            (ids[1],),
+        ),
+        (
+            "Each incorrect day's overstatement equals the sum of invoice amount x "
+            "(tax lines - 1) over that day's invoices, and the invoice_count excess "
+            "equals the number of extra tax lines (7) - the signature of a join "
+            "fan-out against the one-to-many raw.invoice_tax_lines.",
+            (ids[0], ids[1]),
+        ),
+        (
+            "Every dbt run of model.revenue_analytics.invoice_summary_daily "
+            "succeeded, including the runs that produced the incorrect partitions: "
+            "successful execution does not establish a correct result, and no run "
+            "failed or was skipped.",
+            (ids[2],),
+        ),
+        (
+            "Production deployment dep_am_20260903 of analytics-models v2.15.0 (commit "
+            "4b9e27c0a1d85f36e7b2c90d4a1f68e3b5c7a920) finished at 2026-09-03 10:46. "
+            "The 2026-09-03 03:00 dbt run predates it; the 2026-09-04 03:00 run is the "
+            "first after it, and it materialized the 2026-09-03 partition.",
+            (ids[2], ids[3]),
+        ),
+        (
+            "That deployed commit, 'Add tax jurisdiction breakdown to invoice "
+            "summary', changed models/invoice_summary_daily.sql and models/schema.yml. "
+            "It was authored on 2026-09-02, a day before it was deployed.",
+            (ids[3], ids[4]),
+        ),
+        (
+            "The earlier analytics-models deployment (dep_am_20260901, a date-spine "
+            "macro refactor) is not implicated: the partitions materialized after it "
+            "reconcile exactly. The billing-api deployment (dep_ba_20260903, 08:14) "
+            "cannot be separated from the analytics-models deployment by timing "
+            "alone, but the raw invoice layer is unchanged. The latest "
+            "analytics-models commit, a docs change, was never deployed.",
+            (ids[0], ids[1], ids[3], ids[4]),
+        ),
+    )
+    return ModelTurn(
+        analysis=Analysis(
+            outcome=AnalysisOutcome.COMPLETED,
+            summary=(
+                "From business date 2026-09-03, analytics.invoice_summary_daily "
+                "overstates billed totals and invoice counts although every dbt run "
+                "succeeded and the raw invoices are unchanged."
+            ),
+            root_cause=(
+                "Most likely a join fan-out introduced in the model's SQL by the commit "
+                "deployed as dep_am_20260903 (analytics-models v2.15.0, finished "
+                "2026-09-03 10:46). The overstatement equals invoice amount x (tax lines "
+                "- 1) for each invoice, which a one-to-many join to raw.invoice_tax_lines "
+                "would produce; it begins with the first dbt run after that deployment "
+                "(2026-09-04 03:00, materializing business date 2026-09-03). The model "
+                "ran successfully, so the defect is in its logic, not its execution."
+            ),
+            claims=tuple(
+                Claim(statement=statement, citations=citations) for statement, citations in claims
+            ),
+            confidence=Confidence.MEDIUM,
+            limitations=(
+                "The exact SQL change is not directly available: git evidence lists the "
+                "files a commit changed but not its diff, so the join fan-out is inferred "
+                "from the warehouse data and the commit's changed model path, not read "
+                "from the code. That models/invoice_summary_daily.sql is the file behind "
+                "the dbt model is a naming-convention inference. The dbt run records do "
+                "not state which commit a run executed, so that the 2026-09-04 run used "
+                "the deployed code is inferred from timing; the billing-api deployment "
+                "shares that timing and is excluded only because the raw layer is "
+                "unchanged. No reconciliation or data-quality check record exists in the "
+                "evidence, and nothing shows why the change was made."
+            ),
+        )
+    )
+
+
+def _inc004_script() -> list[ScriptEntry]:
+    """A deterministic, offline script for INC-004 (a silent transformation
+    regression) that drives the real stack through four independent sources,
+    in the order a human investigator would: where the summary and the raw data
+    diverge, whether the raw layer changed and what could explain the excess,
+    whether the model's runs failed, what was deployed, and what the deployed
+    commit changed. Same pattern, under test, as
+    `tests/integration/test_inc004_agent_investigation.py`."""
+    return [
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_1",
+                    tool_name="query_warehouse",
+                    arguments={
+                        "sql": (
+                            "SELECT s.invoice_date, s.invoice_count, "
+                            "r.invoice_count AS raw_invoice_count, s.total_billed_usd, "
+                            "r.raw_total_usd, s.total_billed_usd - r.raw_total_usd AS excess_usd, "
+                            "s.loaded_at "
+                            "FROM analytics.invoice_summary_daily AS s "
+                            "JOIN (SELECT invoice_date, count(*) AS invoice_count, "
+                            "sum(amount_usd) AS raw_total_usd FROM raw.invoices "
+                            "GROUP BY invoice_date) AS r ON r.invoice_date = s.invoice_date "
+                            "ORDER BY s.invoice_date"
+                        ),
+                        "reason": "Find where the summary and the raw invoices diverge.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_2",
+                    tool_name="query_warehouse",
+                    arguments={
+                        "sql": (
+                            "SELECT i.invoice_date, count(*) AS invoices, "
+                            "sum(i.amount_usd) AS raw_total_usd, "
+                            "sum(CASE WHEN n.tax_lines > 1 THEN 1 ELSE 0 END) "
+                            "AS multi_line_invoices, "
+                            "sum(i.amount_usd * (n.tax_lines - 1)) AS fanout_excess_usd "
+                            "FROM raw.invoices AS i "
+                            "JOIN (SELECT invoice_id, count(*) AS tax_lines "
+                            "FROM raw.invoice_tax_lines GROUP BY invoice_id) AS n "
+                            "ON n.invoice_id = i.invoice_id "
+                            "GROUP BY i.invoice_date ORDER BY i.invoice_date"
+                        ),
+                        "reason": (
+                            "Check whether the raw layer changed, and whether tax-line "
+                            "multiplicity could explain the excess."
+                        ),
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_3",
+                    tool_name="query_dbt_run_results",
+                    arguments={
+                        "unique_id": "model.revenue_analytics.invoice_summary_daily",
+                        "reason": "Did the model's scheduled runs fail or skip?",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_4",
+                    tool_name="query_deployments",
+                    arguments={
+                        "environment": "production",
+                        "reason": "See what was deployed to production before the first bad run.",
+                    },
+                ),
+            )
+        ),
+        ModelTurn(
+            tool_calls=(
+                ToolCallBlock(
+                    call_id="toolu_5",
+                    tool_name="query_git_commits",
+                    arguments={
+                        "repository": "analytics-models",
+                        "reason": "See what the deployed commit changed.",
+                    },
+                ),
+            )
+        ),
+        _inc004_final_turn,
+    ]
+
+
 #: Incident id (the bare fixture id, e.g. `INC-001`) -> a factory for that
 #: incident's deterministic dry-run script. A factory, not a shared list,
 #: because `FakeModelClient` consumes its script in place. An incident absent
@@ -512,6 +718,7 @@ _DRY_RUN_SCRIPTS: dict[str, Callable[[], list[ScriptEntry]]] = {
     "INC-001": _inc001_script,
     "INC-002": _inc002_script,
     "INC-003": _inc003_script,
+    "INC-004": _inc004_script,
 }
 
 

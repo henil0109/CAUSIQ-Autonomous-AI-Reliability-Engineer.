@@ -77,6 +77,66 @@
           "execution_time": 0.0
         }
       ]
+    },
+    {
+      "unique_id": "model.revenue_analytics.invoice_summary_daily",
+      "name": "invoice_summary_daily",
+      "results": [
+        {
+          "invocation_id": "inv_20260830_0300",
+          "generated_at": "2026-08-30T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 5.2
+        },
+        {
+          "invocation_id": "inv_20260831_0300",
+          "generated_at": "2026-08-31T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 5.1
+        },
+        {
+          "invocation_id": "inv_20260901_0300",
+          "generated_at": "2026-09-01T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 5.4
+        },
+        {
+          "invocation_id": "inv_20260902_0300",
+          "generated_at": "2026-09-02T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 5.3
+        },
+        {
+          "invocation_id": "inv_20260903_0300",
+          "generated_at": "2026-09-03T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 5.2
+        },
+        {
+          "invocation_id": "inv_20260904_0300",
+          "generated_at": "2026-09-04T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 8.9
+        },
+        {
+          "invocation_id": "inv_20260905_0300",
+          "generated_at": "2026-09-05T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 9.1
+        },
+        {
+          "invocation_id": "inv_20260906_0300",
+          "generated_at": "2026-09-06T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 8.8
+        },
+        {
+          "invocation_id": "inv_20260907_0300",
+          "generated_at": "2026-09-07T03:00:00+00:00",
+          "status": "success",
+          "execution_time": 9.0
+        }
+      ]
     }
   ]
 }

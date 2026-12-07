@@ -1,7 +1,7 @@
 # Causiq — Phase 1 Evidence Surface Plan
 
 **Phase:** P1 — Full Evidence Surface
-**Status:** Approved — P1.1, P1.2, P1.3, the P1.3.1 operator-surface fix, and P1.4 (git + deployment evidence + `INC-003`) complete; P1.6 onward not yet started
+**Status:** Approved — P1.1, P1.2, P1.3, the P1.3.1 operator-surface fix, P1.4 (git + deployment evidence + `INC-003`) and P1.6 (`INC-004`) complete; P1.7 not yet started
 **Depends on:** `ENGINEERING_CONTRACT.md` v1.0, `PHASE_0_PLAN.md` (Phase 0 complete, P0.1–P0.7)
 **Last updated:** 2026-12-07
 
@@ -69,7 +69,7 @@ exactly like `INC-001`'s `revenue_daily` filter defect.
 - **Distinguishing skill:** precise temporal correlation — the failure must align with the exact
   deploy time, not merely "some code changed at some point."
 
-### Class C — Transformation / data-quality regression
+### Class C — Transformation / data-quality regression — **solved by `INC-004` (P1.6)**
 
 - **Symptom:** a model's values are wrong; the model's own scheduled runs report success.
 - **Evidence combination:** git commit (a transformation-logic change) → dbt (the run
@@ -81,6 +81,11 @@ exactly like `INC-001`'s `revenue_daily` filter defect.
 - **Distinguishing skill:** citing evidence that rules a cause out (the successful dbt run) as
   part of the argument, and tracing a symptom back to a specific commit rather than stopping at
   "the logic is wrong."
+- **As delivered (P1.6):** `INC-004` demonstrates this class with the warehouse, dbt, git and
+  deployment tools - **without a DQ reconciliation tool**. The data-quality tool models a
+  freshness check only, and nothing in the investigation needs a second check shape: the warehouse
+  re-derives the discrepancy itself (§13). The DQ step in the sketch above was a target shape, not
+  a requirement.
 
 Each class exercises a different failure signature (absence / hard failure / silent regression)
 and a different evidence combination, so solving all three is evidence the architecture
@@ -112,7 +117,7 @@ name, not by a separate permission each.
 | **P1.3.1** | Operator-surface fix: `ARTIFACTS_READ` for the runner identity, a per-incident dry-run script (`INC-001`, `INC-002`), and fail-closed for any incident without one (**complete**) | The CLI now investigates `INC-002` with all four sources instead of reporting `INC-001`'s root cause |
 | **P1.4** | Git tool + deployment tool + `INC-003` (fixtures, warehouse tables, dry-run script, integration tests) (**complete**) | Second of the 3 required incident-class proofs (Class B) — **met** |
 | P1.5 | *Absorbed into P1.4* — `INC-003` and the schema-history decision were delivered there | — |
-| P1.6 | `INC-004` fixtures + integration test, reusing P1.2/P1.4 tools | Third proof (Class C) — P1 exit criterion met |
+| **P1.6** | `INC-004` fixtures + integration test, reusing the warehouse, dbt, git and deployment tools; no new tool, source, permission or enum member (**complete**) | Third proof (Class C) — P1 exit criterion met |
 | P1.7 | Cross-incident regression suite, this document finalized, ADR consolidation, final P1 acceptance review | Phase close |
 
 Each milestone is scoped to be independently reviewable and committable, matching the discipline
@@ -182,7 +187,7 @@ Listing these is as important as the scope itself — each is deferred for a sta
 |---|---|
 | dbt, git, deployment, DQ tools | P1.2–P1.4. One source proves the pattern; the rest follow it without re-litigating the design. |
 | A shared artifact-tool base class | No second concrete tool exists yet to validate its shape against (ADR-0009). |
-| `INC-002`/`INC-003`/`INC-004` | Each needs evidence sources that don't exist yet. |
+| `INC-002`/`INC-003`/`INC-004` | *(delivered in P1.3, P1.4 and P1.6; kept as a record of the original deferral.)* |
 | A per-source `Permission` (e.g. `AIRFLOW_READ`) | No security distinction it would buy yet; revisit at P5 if mutating remediation tools change the calculus. |
 | A sixth tool for "schema history" | Decided at P1.4: not needed — `information_schema` is already readable through `query_warehouse` (§12). |
 | Multi-agent orchestration, A2A, MCP | P2/P6. |
@@ -288,6 +293,47 @@ members, `GIT` and `DEPLOYMENT`; the two golden schemas that embed that enum wer
 - **Guard.** `tests/unit/test_runner.py` derives the incident list from `fixtures/incidents/` and
   requires a dry-run script for every fixture (and no script without a fixture).
 
-Remaining for Phase 1: P1.6 (`INC-004`, Class C) and P1.7 (cross-incident regression, final
-acceptance, ADR consolidation - including whether the five near-identical artifact loaders
-warrant a shared helper, which ADR-0009's drift guard leaves to that review).
+Remaining for Phase 1: P1.7 (cross-incident regression, final acceptance, ADR consolidation -
+including whether the five near-identical artifact loaders warrant a shared helper, which
+ADR-0009's drift guard leaves to that review).
+
+## 13. P1.6 — INC-004: a silent transformation regression (Class C)
+
+Delivered with no new source module, tool, permission, enum member, dependency or abstraction:
+`INC-004` is fixtures, additive warehouse tables, one dry-run script and tests, through the
+unmodified `Investigator`, `ToolExecutor`, `ToolRegistry`, `authz`, `EvidenceLedger` and citation
+validation. The golden schemas did not change.
+
+- **Scenario** (`fixtures/incidents/INC-004.json`, symptoms only): `analytics.invoice_summary_daily`
+  reports a `total_billed_usd` above the raw invoice totals from business date 2026-09-03; the
+  model's dbt runs succeed and upstream invoice volume is unchanged. The fixture names no
+  service, commit, join or cause.
+- **Independently authored facts.** Warehouse (`raw.invoices`, `raw.invoice_tax_lines`,
+  `analytics.invoice_summary_daily` with a `loaded_at` column); dbt (a new model, one 03:00 run a
+  day, all `success`); deployments (analytics-models on 09-01 and 09-03, billing-api on 09-03);
+  Git (analytics-models and billing-api commits; no diffs). None is generated from another;
+  `tests/integration/test_inc004_agent_investigation.py` checks that they agree.
+- **Timeline (UTC).** The deployment finished 2026-09-03 10:46. The 09-03 03:00 dbt run is
+  *before* it; the 09-04 03:00 run is the first *after* it. A run at 03:00 on day D+1 materializes
+  business date D at 03:01, so the first incorrect partition is business date **09-03**, whose
+  `loaded_at` is **09-04 03:01** - business date and materialization time are different facts, and
+  the analysis never says the 09-03 03:00 run executed the new code.
+- **Investigation.** Five calls over four sources: summary against raw by business date; the raw
+  layer and its tax-line multiplicity; the model's dbt runs; production deployments; the
+  `analytics-models` commits. The excess equals `amount x (tax lines - 1)` per invoice - the
+  signature of a join fan-out.
+- **Alternatives handled.** The earlier analytics-models deployment (a macro change) is followed
+  by correct partitions; the same-morning billing-api deployment cannot be separated by timing but
+  the raw layer is unchanged; the newest analytics-models commit (docs) was never deployed; and
+  every dbt run succeeded, which rules out an execution failure without establishing correctness.
+- **What the analysis does not claim.** Git carries no diff, so the exact SQL change is not
+  available; the join fan-out is inferred from warehouse data and the commit's changed model path,
+  the file-to-model link is a naming-convention inference, and dbt records do not state which
+  commit a run executed. Confidence is `MEDIUM`.
+- **Shared fixtures.** The fixtures were extended additively. `INC-001`/`INC-002` evidence is
+  byte-identical (pinned by a test). `INC-003`'s `query_deployments("production")` evidence now
+  also lists INC-004's three deployments, all earlier than its onset; its RCA, claims, confidence
+  and limitations are unchanged (tested). The git fixture is at its 12-commit bound.
+- **Local warehouse.** `fixtures/warehouse/seed.sql` gained three tables, so an existing
+  `var/warehouse/inc001.duckdb` needs `uv run python scripts/seed_warehouse.py --force` before an
+  `INC-004` CLI dry run.
